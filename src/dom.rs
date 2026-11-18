@@ -5,7 +5,7 @@
 
 use zuqe_zapi::*;
 
-use crate::{args, cdp::CdpClient, cdp_input, class_page::get_page_payload};
+use crate::{args, cdp::CdpClient, cdp_input, class_page::with_page_payload};
 
 /// Enable the DOM domain and resolve a CSS selector to a `nodeId`.
 pub(crate) async fn resolve_selector(
@@ -43,8 +43,9 @@ pub(crate) async fn resolve_selector(
 
 /// Shared plumbing: resolve `this` to (client, session_id).
 fn page<'a>(cx: ZqCtx<'a>, this: ZqValue<'a>) -> Result<(CdpClient, String), ZqError> {
-    let payload = get_page_payload(cx, this)?;
-    Ok((payload.client.clone(), payload.session_id.clone()))
+    with_page_payload(cx, this, |payload| {
+        Ok((payload.client.clone(), payload.session_id.clone()))
+    })?
 }
 
 /// `page.querySelector(selector)` → nodeId (number).

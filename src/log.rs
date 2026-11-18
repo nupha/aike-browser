@@ -98,80 +98,81 @@ pub(crate) fn js_page_on_log<'a>(
     cx: ZqCtx<'a>,
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
-    let payload = crate::class_page::get_page_payload(cx, cc.this())?;
-    let client = payload.client.clone();
-    let session_id = payload.session_id.clone();
-    let buffer = payload.log_buffer.clone();
+    crate::class_page::with_page_payload(cx, cc.this(), |payload| {
+        let client = payload.client.clone();
+        let session_id = payload.session_id.clone();
+        let buffer = payload.log_buffer.clone();
 
-    // Store the callback keyed by session in the runtime's traced state so the
-    // GC keeps the JS function alive while it lives in this native-side map.
-    let callback = require_callback(cx, cc.arg(0))?;
-    with_state(cx, |st| {
-        st.log_console_callbacks
-            .insert(session_id.clone(), callback);
-    });
+        // Store the callback keyed by session in the runtime's traced state so the
+        // GC keeps the JS function alive while it lives in this native-side map.
+        let callback = require_callback(cx, cc.arg(0))?;
+        with_state(cx, |st| {
+            st.log_console_callbacks
+                .insert(session_id.clone(), callback);
+        });
 
-    // Subscribe before enabling: an event emitted between `Log.enable` /
-    // `Runtime.enable` and a receiver created later would be dropped.
-    let event_rx = client.subscribe_events();
-    // Both domains feed this listener, and `Runtime` has to be on for
-    // `console.log` to show up at all — enabling only `Log` silently delivered
-    // network and JavaScript errors only.
-    let _ = send_page_void_cmd(cx, &cc, "Log.enable", None);
-    let _ = send_page_void_cmd(cx, &cc, "Runtime.enable", None);
+        // Subscribe before enabling: an event emitted between `Log.enable` /
+        // `Runtime.enable` and a receiver created later would be dropped.
+        let event_rx = client.subscribe_events();
+        // Both domains feed this listener, and `Runtime` has to be on for
+        // `console.log` to show up at all — enabling only `Log` silently delivered
+        // network and JavaScript errors only.
+        let _ = send_page_void_cmd(cx, &cc, "Log.enable", None);
+        let _ = send_page_void_cmd(cx, &cc, "Runtime.enable", None);
 
-    // The channel carries the event params directly: the forwarding task below
-    // already filters on this page's session, so wrapping the pair in a
-    // `{sessionId, params}` object only to re-parse it here was pure overhead.
-    // The callback is still looked up per delivery (rather than captured) so a
-    // re-registered listener takes effect and the GC keeps it alive.
-    let cb_session = session_id.clone();
-    let tx = cx.spawn_event_job("log", move |cx, params: serde_json::Value| {
-        let cb = with_state(cx, |st| st.log_console_callbacks.get(&cb_session).copied());
-        if let Some(cb) = cb
-            && let Ok(obj) = ZqValue::from_json(cx, &params)
-        {
-            cx.call_event_handler(cb, ZqValue::undefined(), &[obj], "log");
-        }
-    });
-
-    let session_ev = session_id.clone();
-    let task = helpers::spawn(async move {
-        // `event_rx` was subscribed synchronously before the enables above.
-        let mut event_rx = event_rx;
-        loop {
-            match event_rx.recv().await {
-                Ok(evt) if evt.shutdown => break,
-                Ok(evt)
-                    if (evt.method == "Log.entryAdded"
-                        || evt.method == "Runtime.consoleAPICalled")
-                        && evt.session_id.as_deref() == Some(&session_ev) =>
-                {
-                    // One shape for the callback and the ring: `to_console_message`
-                    // flattens both CDP events, so `message.text` works either way.
-                    let message = to_console_message(&evt.params);
-                    push_log(&buffer, message.clone());
-                    if tx.send(message).is_err() {
-                        break;
-                    }
-                }
-                Ok(_) => {}
-                // Lagging only means this listener missed events, not that the
-                // stream is dead: dropping the receiver would silently kill it.
-                Err(broadcast::error::RecvError::Lagged(n)) => {
-                    log::warn!("CDP log listener lagged by {n} events");
-                }
-                Err(broadcast::error::RecvError::Closed) => break,
+        // The channel carries the event params directly: the forwarding task below
+        // already filters on this page's session, so wrapping the pair in a
+        // `{sessionId, params}` object only to re-parse it here was pure overhead.
+        // The callback is still looked up per delivery (rather than captured) so a
+        // re-registered listener takes effect and the GC keeps it alive.
+        let cb_session = session_id.clone();
+        let tx = cx.spawn_event_job("log", move |cx, params: serde_json::Value| {
+            let cb = with_state(cx, |st| st.log_console_callbacks.get(&cb_session).copied());
+            if let Some(cb) = cb
+                && let Ok(obj) = ZqValue::from_json(cx, &params)
+            {
+                cx.call_event_handler(cb, ZqValue::undefined(), &[obj], "log");
             }
-        }
-    });
-    // Registering twice replaces the forwarding task instead of stacking a
-    // second one, which would deliver every message to both callbacks.
-    with_state(cx, |st| {
-        st.set_listener_task(Listener::Log, &session_id, task)
-    });
+        });
 
-    Ok(ZqValue::undefined())
+        let session_ev = session_id.clone();
+        let task = helpers::spawn(async move {
+            // `event_rx` was subscribed synchronously before the enables above.
+            let mut event_rx = event_rx;
+            loop {
+                match event_rx.recv().await {
+                    Ok(evt) if evt.shutdown => break,
+                    Ok(evt)
+                        if (evt.method == "Log.entryAdded"
+                            || evt.method == "Runtime.consoleAPICalled")
+                            && evt.session_id.as_deref() == Some(&session_ev) =>
+                    {
+                        // One shape for the callback and the ring: `to_console_message`
+                        // flattens both CDP events, so `message.text` works either way.
+                        let message = to_console_message(&evt.params);
+                        push_log(&buffer, message.clone());
+                        if tx.send(message).is_err() {
+                            break;
+                        }
+                    }
+                    Ok(_) => {}
+                    // Lagging only means this listener missed events, not that the
+                    // stream is dead: dropping the receiver would silently kill it.
+                    Err(broadcast::error::RecvError::Lagged(n)) => {
+                        log::warn!("CDP log listener lagged by {n} events");
+                    }
+                    Err(broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        });
+        // Registering twice replaces the forwarding task instead of stacking a
+        // second one, which would deliver every message to both callbacks.
+        with_state(cx, |st| {
+            st.set_listener_task(Listener::Log, &session_id, task)
+        });
+
+        Ok(ZqValue::undefined())
+    })?
 }
 
 /// `page.getConsoleMessages(clear?)` — synchronous (the buffer is a plain
@@ -181,9 +182,7 @@ pub(crate) fn js_page_get_console_messages<'a>(
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
     let clear = args::opt_arg_bool(cx, &cc, 0, "clear")?.unwrap_or(false);
-    let buffer = crate::class_page::get_page_payload(cx, cc.this())?
-        .log_buffer
-        .clone();
+    let buffer = crate::class_page::with_page_payload(cx, cc.this(), |p| p.log_buffer.clone())?;
 
     // One lock, no gap: taking the buffer and putting it back left a window in
     // which a freshly arriving entry was appended to the emptied buffer and

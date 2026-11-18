@@ -5,10 +5,10 @@
 
 use tokio::sync::broadcast;
 use zuqe_zapi::*;
-use zuqe_zapi_macros::zq_function;
+use zuqe_zapi::macros::zq_function;
 
 use crate::{
-    Listener, args, class_browser::get_browser_payload, helpers, require_callback, with_state,
+    Listener, args, class_browser::with_browser_payload, helpers, require_callback, with_state,
 };
 
 /// `browser.setIgnoreHTTPSErrors(bool)`
@@ -57,7 +57,7 @@ pub(crate) fn js_browser_handle_certificate_error<'a>(
     cx: ZqCtx<'a>,
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
-    let client = get_browser_payload(cx, cc.this())?.client.clone();
+    let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
     let callback = require_callback(cx, cc.arg(0))?;
     // The connection id is the listener's key *and* — because it is dense from 1
     // — the `accept` trampoline magic. Keying by the connection rather than by a

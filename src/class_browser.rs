@@ -13,7 +13,7 @@ use std::sync::{
 
 use zuqe_zapi::ffi::{ZQ_PROP_CONFIGURABLE, ZQ_PROP_ENUMERABLE, ZQ_PROP_WRITABLE};
 use zuqe_zapi::*;
-use zuqe_zapi_macros::{zq_class, zq_class_impl, zq_method, zq_static_method};
+use zuqe_zapi::macros::{zq_class, zq_class_impl, zq_method, zq_static_method};
 
 use crate::{
     args, cdp, chrome,
@@ -173,77 +173,78 @@ impl JSBrowser {
     /// `browser.newPage(url?, contextId?)` → Promise<Page>
     #[zq_method(name = "newPage")]
     fn new_page<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
-        let payload = get_browser_payload(cx, cc.this())?;
-        let client = payload.client.clone();
+        with_browser_payload(cx, cc.this(), |payload| {
+            let client = payload.client.clone();
 
-        let mut url = "about:blank".to_string();
-        let mut context_id: Option<String> = None;
-        let first = cc.arg(0);
-        // Only a string or an options object is accepted. `newPage(42)` and
-        // `newPage(null)` used to fall through to `about:blank` silently.
-        if !first.is_undefined() {
-            if let Some(obj) = first.as_object() {
-                if let Some(u) = get_str_prop(cx, &obj, "url")? {
-                    url = u;
-                }
-                if let Some(cid) = get_str_prop(cx, &obj, "contextId")? {
-                    if cid.is_empty() {
-                        return Err(cx.throw_range("`contextId` must not be empty"));
+            let mut url = "about:blank".to_string();
+            let mut context_id: Option<String> = None;
+            let first = cc.arg(0);
+            // Only a string or an options object is accepted. `newPage(42)` and
+            // `newPage(null)` used to fall through to `about:blank` silently.
+            if !first.is_undefined() {
+                if let Some(obj) = first.as_object() {
+                    if let Some(u) = get_str_prop(cx, &obj, "url")? {
+                        url = u;
                     }
-                    context_id = Some(cid);
+                    if let Some(cid) = get_str_prop(cx, &obj, "contextId")? {
+                        if cid.is_empty() {
+                            return Err(cx.throw_range("`contextId` must not be empty"));
+                        }
+                        context_id = Some(cid);
+                    }
+                } else {
+                    url = args::to_string(cx, first, "urlOrOpts")?;
                 }
-            } else {
-                url = args::to_string(cx, first, "urlOrOpts")?;
             }
-        }
 
-        let client_cb = client.clone();
-        cx.promise_fut_result(
-            async move {
-                let mut params = serde_json::json!({ "url": url });
-                if let Some(cid) = context_id {
-                    params["browserContextId"] = serde_json::Value::String(cid);
-                }
-                let resp = client
-                    .send("Target.createTarget", Some(params), None)
-                    .await?;
-                let target_id = resp
-                    .get("targetId")
-                    .and_then(|x| x.as_str())
-                    .ok_or_else(|| "no targetId".to_string())?
-                    .to_string();
+            let client_cb = client.clone();
+            cx.promise_fut_result(
+                async move {
+                    let mut params = serde_json::json!({ "url": url });
+                    if let Some(cid) = context_id {
+                        params["browserContextId"] = serde_json::Value::String(cid);
+                    }
+                    let resp = client
+                        .send("Target.createTarget", Some(params), None)
+                        .await?;
+                    let target_id = resp
+                        .get("targetId")
+                        .and_then(|x| x.as_str())
+                        .ok_or_else(|| "no targetId".to_string())?
+                        .to_string();
 
-                let attach = client
-                    .send(
-                        "Target.attachToTarget",
-                        Some(serde_json::json!({ "targetId": target_id, "flatten": true })),
-                        None,
-                    )
-                    .await?;
-                let session_id = attach
-                    .get("sessionId")
-                    .and_then(|x| x.as_str())
-                    .ok_or_else(|| "no sessionId".to_string())?
-                    .to_string();
-                Ok((target_id, session_id))
-            },
-            move |cx, (target_id, session_id)| {
-                let page = JSPage::new_instance(
-                    cx,
-                    new_page_payload(client_cb.clone(), session_id, target_id.clone()),
-                )?;
-                // `targetId` own property (readonly in the d.ts; kept writable
-                // here so the native install always wins).
-                let id_val = ZqValue::new_string(cx, &target_id)?;
-                page.define_property_str(
-                    cx,
-                    "targetId",
-                    id_val,
-                    ZQ_PROP_CONFIGURABLE | ZQ_PROP_WRITABLE | ZQ_PROP_ENUMERABLE,
-                )?;
-                Ok(page)
-            },
-        )
+                    let attach = client
+                        .send(
+                            "Target.attachToTarget",
+                            Some(serde_json::json!({ "targetId": target_id, "flatten": true })),
+                            None,
+                        )
+                        .await?;
+                    let session_id = attach
+                        .get("sessionId")
+                        .and_then(|x| x.as_str())
+                        .ok_or_else(|| "no sessionId".to_string())?
+                        .to_string();
+                    Ok((target_id, session_id))
+                },
+                move |cx, (target_id, session_id)| {
+                    let page = JSPage::new_instance(
+                        cx,
+                        new_page_payload(client_cb.clone(), session_id, target_id.clone()),
+                    )?;
+                    // `targetId` own property (readonly in the d.ts; kept writable
+                    // here so the native install always wins).
+                    let id_val = ZqValue::new_string(cx, &target_id)?;
+                    page.define_property_str(
+                        cx,
+                        "targetId",
+                        id_val,
+                        ZQ_PROP_CONFIGURABLE | ZQ_PROP_WRITABLE | ZQ_PROP_ENUMERABLE,
+                    )?;
+                    Ok(page)
+                },
+            )
+        })?
     }
 
     /// `browser.close()`
@@ -253,46 +254,47 @@ impl JSBrowser {
     /// kill, but the WebSocket and its reader task must still go.
     #[zq_method]
     fn close<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
-        let payload = get_browser_payload(cx, cc.this())?;
-        let client = payload.client.clone();
-        let chrome_child = payload.chrome_child.clone();
-        let user_data_dir = payload.user_data_dir.clone();
-        let closed = payload.closed.clone();
-        cx.promise_fut_result(
-            async move {
-                // `lock().await`, never `try_lock()`: losing the race used to
-                // skip the reap *and* the profile-dir cleanup, silently leaking
-                // a Chrome process and its directory.
-                let owns_process = chrome_child.lock().await.is_some();
-                if owns_process {
-                    // Chrome usually drops the connection before answering
-                    // `Browser.close`, so a failure here is expected rather than
-                    // exceptional — but it must not be invisible either.
-                    if let Err(e) = client.send("Browser.close", None, None).await {
-                        log::warn!("Browser.close did not acknowledge: {e}");
-                    }
-                }
-                if let Some(mut child) = chrome_child.lock().await.take() {
-                    // On Windows, `Browser.close` and child.start_kill() are
-                    // asynchronous; wait for actual exit before removing the
-                    // user-data-dir, otherwise Chrome would rewrite files in
-                    // a directory we are deleting.
-                    match user_data_dir {
-                        Some(dir) => {
-                            chrome::shutdown_and_cleanup(&mut child, &dir, CLOSE_TIMEOUT).await;
+        with_browser_payload(cx, cc.this(), |payload| {
+            let client = payload.client.clone();
+            let chrome_child = payload.chrome_child.clone();
+            let user_data_dir = payload.user_data_dir.clone();
+            let closed = payload.closed.clone();
+            cx.promise_fut_result(
+                async move {
+                    // `lock().await`, never `try_lock()`: losing the race used to
+                    // skip the reap *and* the profile-dir cleanup, silently leaking
+                    // a Chrome process and its directory.
+                    let owns_process = chrome_child.lock().await.is_some();
+                    if owns_process {
+                        // Chrome usually drops the connection before answering
+                        // `Browser.close`, so a failure here is expected rather than
+                        // exceptional — but it must not be invisible either.
+                        if let Err(e) = client.send("Browser.close", None, None).await {
+                            log::warn!("Browser.close did not acknowledge: {e}");
                         }
-                        None => chrome::kill_and_reap(&mut child, CLOSE_TIMEOUT).await,
                     }
-                }
-                // Tear the connection down in both modes: without this, attach
-                // mode left the socket and its reader task alive for the rest
-                // of the process lifetime.
-                client.disconnect();
-                closed.store(true, Ordering::SeqCst);
-                Ok(())
-            },
-            |_cx, ()| Ok(ZqValue::undefined()),
-        )
+                    if let Some(mut child) = chrome_child.lock().await.take() {
+                        // On Windows, `Browser.close` and child.start_kill() are
+                        // asynchronous; wait for actual exit before removing the
+                        // user-data-dir, otherwise Chrome would rewrite files in
+                        // a directory we are deleting.
+                        match user_data_dir {
+                            Some(dir) => {
+                                chrome::shutdown_and_cleanup(&mut child, &dir, CLOSE_TIMEOUT).await;
+                            }
+                            None => chrome::kill_and_reap(&mut child, CLOSE_TIMEOUT).await,
+                        }
+                    }
+                    // Tear the connection down in both modes: without this, attach
+                    // mode left the socket and its reader task alive for the rest
+                    // of the process lifetime.
+                    client.disconnect();
+                    closed.store(true, Ordering::SeqCst);
+                    Ok(())
+                },
+                |_cx, ()| Ok(ZqValue::undefined()),
+            )
+        })?
     }
 
     /// `browser.isRunning` getter
@@ -302,30 +304,31 @@ impl JSBrowser {
     /// connection — the only liveness answerable without a round trip.
     #[zq_method(name = "isRunning", get)]
     fn is_running<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
-        let payload = get_browser_payload(cx, cc.this())?;
-        if payload.closed.load(Ordering::SeqCst) || payload.client.is_closed() {
-            return Ok(ZqValue::bool(false));
-        }
-        if !payload.owns_process {
-            // Attach mode owns no child; an open connection is the only
-            // liveness answer (the `close()` / `is_closed()` checks above
-            // already ruled out a dead one).
-            return Ok(ZqValue::bool(true));
-        }
-        // Contended means another caller is mid-reap, so the child is still
-        // there: answering `false` would report a live browser as dead.
-        let child_present = payload
-            .chrome_child
-            .try_lock()
-            .map(|g| g.is_some())
-            .unwrap_or(true);
-        Ok(ZqValue::bool(child_present))
+        with_browser_payload(cx, cc.this(), |payload| {
+            if payload.closed.load(Ordering::SeqCst) || payload.client.is_closed() {
+                return Ok(ZqValue::bool(false));
+            }
+            if !payload.owns_process {
+                // Attach mode owns no child; an open connection is the only
+                // liveness answer (the `close()` / `is_closed()` checks above
+                // already ruled out a dead one).
+                return Ok(ZqValue::bool(true));
+            }
+            // Contended means another caller is mid-reap, so the child is still
+            // there: answering `false` would report a live browser as dead.
+            let child_present = payload
+                .chrome_child
+                .try_lock()
+                .map(|g| g.is_some())
+                .unwrap_or(true);
+            Ok(ZqValue::bool(child_present))
+        })?
     }
 
     /// `browser.getVersion()`
     #[zq_method(name = "getVersion")]
     fn get_version<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
-        let client = get_browser_payload(cx, cc.this())?.client.clone();
+        let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
         cx.promise_fut_result(
             async move { client.send("Browser.getVersion", None, None).await },
             |cx, v: serde_json::Value| ZqValue::from_json(cx, &v),
@@ -335,7 +338,7 @@ impl JSBrowser {
     /// `browser.getWindowBounds()`
     #[zq_method(name = "getWindowBounds")]
     fn get_window_bounds<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
-        let client = get_browser_payload(cx, cc.this())?.client.clone();
+        let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
         cx.promise_fut_result(
             async move {
                 let wid = browser_window_id(&client).await?;
@@ -380,7 +383,7 @@ impl JSBrowser {
             bounds.insert("windowState".into(), serde_json::Value::String(state));
         }
 
-        let client = get_browser_payload(cx, cc.this())?.client.clone();
+        let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
         cx.promise_fut_result(
             async move {
                 let wid = browser_window_id(&client).await?;
@@ -577,11 +580,10 @@ impl JSBrowserProcess {
     /// `process.kill()` — kill the spawned browser process; resolves after exit.
     #[zq_method]
     fn kill<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
-        let payload = JSBrowserProcess::payload(cx, cc.this())
-            .ok_or_else(|| cx.throw_type("not a BrowserProcess instance"))?;
-        let child = payload.child.clone();
-        let user_data_dir = payload.user_data_dir.clone();
-        let killed = payload.killed.clone();
+        let (child, user_data_dir, killed) = JSBrowserProcess::with_payload(cc.this(), |p| {
+            (p.child.clone(), p.user_data_dir.clone(), p.killed.clone())
+        })
+        .ok_or_else(|| cx.throw_type("not a BrowserProcess instance"))?;
         cx.promise_fut_result(
             async move {
                 let mut guard = child.lock().await;
@@ -603,28 +605,27 @@ impl JSBrowserProcess {
 
     #[zq_method(name = "bin", get)]
     fn bin<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
-        let p = JSBrowserProcess::payload(cx, cc.this())
-            .ok_or_else(|| cx.throw_type("not a BrowserProcess instance"))?;
-        ZqValue::new_string(cx, &p.bin)
+        JSBrowserProcess::with_payload(cc.this(), |p| ZqValue::new_string(cx, &p.bin))
+            .ok_or_else(|| cx.throw_type("not a BrowserProcess instance"))?
     }
 
     #[zq_method(name = "cdpUrl", get)]
     fn cdp_url<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
-        let p = JSBrowserProcess::payload(cx, cc.this())
-            .ok_or_else(|| cx.throw_type("not a BrowserProcess instance"))?;
-        ZqValue::new_string(cx, &p.cdp_url)
+        JSBrowserProcess::with_payload(cc.this(), |p| ZqValue::new_string(cx, &p.cdp_url))
+            .ok_or_else(|| cx.throw_type("not a BrowserProcess instance"))?
     }
 
     #[zq_method(name = "pid", get)]
     fn pid<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
-        let p = JSBrowserProcess::payload(cx, cc.this())
-            .ok_or_else(|| cx.throw_type("not a BrowserProcess instance"))?;
-        if p.killed.load(Ordering::SeqCst) {
-            return Ok(ZqValue::null());
-        }
-        // A Windows pid is an unsigned 32-bit value; `as i32` could report a
-        // perfectly live process as a negative pid.
-        Ok(ZqValue::number(p.pid as f64))
+        JSBrowserProcess::with_payload(cc.this(), |p| {
+            if p.killed.load(Ordering::SeqCst) {
+                return Ok(ZqValue::null());
+            }
+            // A Windows pid is an unsigned 32-bit value; `as i32` could report a
+            // perfectly live process as a negative pid.
+            Ok(ZqValue::number(p.pid as f64))
+        })
+        .ok_or_else(|| cx.throw_type("not a BrowserProcess instance"))?
     }
 }
 
@@ -632,12 +633,13 @@ impl JSBrowserProcess {
 // Helpers
 // ---------------------------------------------------------------------------
 
-/// Extract the `BrowserPayload` from a `Browser` JS value.
-pub(crate) fn get_browser_payload<'a>(
-    cx: ZqCtx<'a>,
-    val: ZqValue<'a>,
-) -> Result<&'a BrowserPayload, ZqError> {
-    JSBrowser::payload(cx, val).ok_or_else(|| cx.throw_type("not a Browser instance"))
+/// Run `f` with the `BrowserPayload` of a `Browser` JS value.
+pub(crate) fn with_browser_payload<R>(
+    cx: ZqCtx<'_>,
+    val: ZqValue<'_>,
+    f: impl for<'x> FnOnce(&'x BrowserPayload) -> R,
+) -> Result<R, ZqError> {
+    JSBrowser::with_payload(val, f).ok_or_else(|| cx.throw_type("not a Browser instance"))
 }
 
 /// Shared helper: void-returning CDP command sent at the Browser level.
@@ -647,7 +649,7 @@ pub(crate) fn send_browser_void_cmd<'a>(
     method: &'static str,
     params: Option<serde_json::Value>,
 ) -> Result<ZqValue<'a>, ZqError> {
-    let client = get_browser_payload(cx, cc.this())?.client.clone();
+    let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
     cx.promise_fut_result(
         async move {
             client.send(method, params, None).await?;

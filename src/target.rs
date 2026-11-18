@@ -5,7 +5,7 @@
 
 use zuqe_zapi::*;
 
-use crate::{args, class_browser::get_browser_payload};
+use crate::{args, class_browser::with_browser_payload};
 
 /// `browser.getTargets()`
 ///
@@ -16,7 +16,7 @@ pub(crate) fn js_browser_get_targets<'a>(
     cx: ZqCtx<'a>,
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
-    let client = get_browser_payload(cx, cc.this())?.client.clone();
+    let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
     cx.promise_fut_json(async move { client.send("Target.getTargets", None, None).await })
 }
 
@@ -25,7 +25,7 @@ pub(crate) fn js_browser_list_pages<'a>(
     cx: ZqCtx<'a>,
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
-    let client = get_browser_payload(cx, cc.this())?.client.clone();
+    let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
     cx.promise_fut_json(async move {
         let v = client.send("Target.getTargets", None, None).await?;
         let pages = v
@@ -47,7 +47,7 @@ pub(crate) fn js_browser_new_context<'a>(
     cx: ZqCtx<'a>,
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
-    let client = get_browser_payload(cx, cc.this())?.client.clone();
+    let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
     cx.promise_fut_result(
         async move {
             let v = client
@@ -68,7 +68,7 @@ pub(crate) fn js_browser_dispose_context<'a>(
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
     let context_id = args::arg_string(cx, &cc, 0, "contextId")?;
-    let client = get_browser_payload(cx, cc.this())?.client.clone();
+    let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
     cx.promise_fut_void(async move {
         client
             .send(

@@ -9,8 +9,8 @@ use zuqe_zapi::*;
 use crate::{
     args, cdp_network,
     class_page::{
-        get_bool_prop, get_enum_prop, get_number_prop, get_page_payload, get_str_prop,
-        send_page_void_cmd,
+        get_bool_prop, get_enum_prop, get_number_prop, get_str_prop, send_page_void_cmd,
+        with_page_payload,
     },
     helpers,
 };
@@ -85,24 +85,28 @@ pub(crate) fn js_page_get_cookies<'a>(
     cx: ZqCtx<'a>,
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
-    let payload = get_page_payload(cx, cc.this())?;
-    let client = payload.client.clone();
-    let session_id = payload.session_id.clone();
-    cx.promise_fut_result(
-        async move {
-            let val = cdp_network::get_cookies(&client, &session_id).await?;
-            Ok(val
-                .get("cookies")
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default())
-        },
-        |cx, cookies: Vec<serde_json::Value>| {
-            // A cookie that cannot be built is skipped rather than failing the
-            // whole listing.
-            ZqValue::array_from_iter(cx, cookies.iter().filter_map(|c| cookie_to_js(cx, c).ok()))
-        },
-    )
+    with_page_payload(cx, cc.this(), |payload| {
+        let client = payload.client.clone();
+        let session_id = payload.session_id.clone();
+        cx.promise_fut_result(
+            async move {
+                let val = cdp_network::get_cookies(&client, &session_id).await?;
+                Ok(val
+                    .get("cookies")
+                    .and_then(|v| v.as_array())
+                    .cloned()
+                    .unwrap_or_default())
+            },
+            |cx, cookies: Vec<serde_json::Value>| {
+                // A cookie that cannot be built is skipped rather than failing the
+                // whole listing.
+                ZqValue::array_from_iter(
+                    cx,
+                    cookies.iter().filter_map(|c| cookie_to_js(cx, c).ok()),
+                )
+            },
+        )
+    })?
 }
 
 /// `page.setCookie(cookie)`
@@ -120,18 +124,19 @@ pub(crate) fn js_page_set_cookie<'a>(
     let mut params = serde_json::Map::new();
     cookie_fields_to_params(cx, &cookie, &mut params)?;
 
-    let payload = get_page_payload(cx, cc.this())?;
-    let client = payload.client.clone();
-    let session_id = payload.session_id.clone();
-    cx.promise_fut_result(
-        async move {
-            let _ = cdp_network::enable_network(&client, &session_id).await;
-            cdp_network::set_cookie(&client, &session_id, serde_json::Value::Object(params))
-                .await?;
-            Ok(())
-        },
-        |_cx, ()| Ok(ZqValue::undefined()),
-    )
+    with_page_payload(cx, cc.this(), |payload| {
+        let client = payload.client.clone();
+        let session_id = payload.session_id.clone();
+        cx.promise_fut_result(
+            async move {
+                let _ = cdp_network::enable_network(&client, &session_id).await;
+                cdp_network::set_cookie(&client, &session_id, serde_json::Value::Object(params))
+                    .await?;
+                Ok(())
+            },
+            |_cx, ()| Ok(ZqValue::undefined()),
+        )
+    })?
 }
 
 // ---------------------------------------------------------------------------
@@ -273,13 +278,14 @@ pub(crate) fn js_page_get_response_body<'a>(
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
     let request_id = args::arg_string(cx, &cc, 0, "requestId")?;
-    let payload = get_page_payload(cx, cc.this())?;
-    let client = payload.client.clone();
-    let session_id = payload.session_id.clone();
-    cx.promise_fut_result(
-        async move { cdp_network::get_response_body(&client, &session_id, &request_id).await },
-        |cx, v: serde_json::Value| ZqValue::from_json(cx, &v),
-    )
+    with_page_payload(cx, cc.this(), |payload| {
+        let client = payload.client.clone();
+        let session_id = payload.session_id.clone();
+        cx.promise_fut_result(
+            async move { cdp_network::get_response_body(&client, &session_id, &request_id).await },
+            |cx, v: serde_json::Value| ZqValue::from_json(cx, &v),
+        )
+    })?
 }
 
 /// `page.startNetworkCapture()`
@@ -287,53 +293,54 @@ pub(crate) fn js_page_start_network_capture<'a>(
     cx: ZqCtx<'a>,
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
-    let payload = get_page_payload(cx, cc.this())?;
-    let client = payload.client.clone();
-    let session_id = payload.session_id.clone();
-    let network = payload.network.clone();
+    with_page_payload(cx, cc.this(), |payload| {
+        let client = payload.client.clone();
+        let session_id = payload.session_id.clone();
+        let network = payload.network.clone();
 
-    cx.promise_fut_result(
-        async move {
-            // Subscribe before `Network.enable`, so an event emitted while the
-            // domain is switching on cannot be dropped.
-            let mut event_rx = client.subscribe_events();
-            cdp_network::enable_network(&client, &session_id).await?;
+        cx.promise_fut_result(
+            async move {
+                // Subscribe before `Network.enable`, so an event emitted while the
+                // domain is switching on cannot be dropped.
+                let mut event_rx = client.subscribe_events();
+                cdp_network::enable_network(&client, &session_id).await?;
 
-            let session_cap = session_id.clone();
-            let recorder = network.clone();
-            // No poll interval and no stop flag: the loop is woken by the event
-            // stream itself, and it ends when the stream does. The old shape
-            // woke every 200ms for the whole capture, and after `Closed` it
-            // spun that timer at full speed until someone called
-            // `stopNetworkCapture`.
-            let handle = helpers::spawn(async move {
-                loop {
-                    match event_rx.recv().await {
-                        Ok(evt) if evt.shutdown => break,
-                        Ok(evt)
-                            if evt.session_id.as_deref() == Some(&session_cap)
-                                && evt.method.starts_with("Network.") =>
-                        {
-                            recorder.record(serde_json::json!({
-                                "method": evt.method,
-                                "params": evt.params,
-                            }));
+                let session_cap = session_id.clone();
+                let recorder = network.clone();
+                // No poll interval and no stop flag: the loop is woken by the event
+                // stream itself, and it ends when the stream does. The old shape
+                // woke every 200ms for the whole capture, and after `Closed` it
+                // spun that timer at full speed until someone called
+                // `stopNetworkCapture`.
+                let handle = helpers::spawn(async move {
+                    loop {
+                        match event_rx.recv().await {
+                            Ok(evt) if evt.shutdown => break,
+                            Ok(evt)
+                                if evt.session_id.as_deref() == Some(&session_cap)
+                                    && evt.method.starts_with("Network.") =>
+                            {
+                                recorder.record(serde_json::json!({
+                                    "method": evt.method,
+                                    "params": evt.params,
+                                }));
+                            }
+                            Ok(_) => {}
+                            Err(broadcast::error::RecvError::Lagged(n)) => {
+                                log::warn!("CDP network-capture listener lagged by {n} events");
+                            }
+                            Err(broadcast::error::RecvError::Closed) => break,
                         }
-                        Ok(_) => {}
-                        Err(broadcast::error::RecvError::Lagged(n)) => {
-                            log::warn!("CDP network-capture listener lagged by {n} events");
-                        }
-                        Err(broadcast::error::RecvError::Closed) => break,
                     }
-                }
-            });
+                });
 
-            // Aborts the task a previous `startNetworkCapture` left running.
-            network.start_capture(handle);
-            Ok(())
-        },
-        |_cx, ()| Ok(ZqValue::undefined()),
-    )
+                // Aborts the task a previous `startNetworkCapture` left running.
+                network.start_capture(handle);
+                Ok(())
+            },
+            |_cx, ()| Ok(ZqValue::undefined()),
+        )
+    })?
 }
 
 /// `page.stopNetworkCapture()` — synchronous.
@@ -341,7 +348,7 @@ pub(crate) fn js_page_stop_network_capture<'a>(
     cx: ZqCtx<'a>,
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
-    get_page_payload(cx, cc.this())?.network.stop_capture();
+    with_page_payload(cx, cc.this(), |p| p.network.stop_capture())?;
     Ok(ZqValue::undefined())
 }
 
@@ -350,7 +357,7 @@ pub(crate) fn js_page_get_captured_requests<'a>(
     cx: ZqCtx<'a>,
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
-    let requests = get_page_payload(cx, cc.this())?.network.snapshot();
+    let requests = with_page_payload(cx, cc.this(), |p| p.network.snapshot())?;
     ZqValue::from_json(cx, &serde_json::Value::Array(requests))
 }
 
@@ -359,7 +366,7 @@ pub(crate) fn js_page_clear_captured_requests<'a>(
     cx: ZqCtx<'a>,
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
-    get_page_payload(cx, cc.this())?.network.clear();
+    with_page_payload(cx, cc.this(), |p| p.network.clear())?;
     Ok(ZqValue::undefined())
 }
 
@@ -369,25 +376,26 @@ pub(crate) fn js_page_get_request_post_data<'a>(
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
     let request_id = args::arg_string(cx, &cc, 0, "requestId")?;
-    let payload = get_page_payload(cx, cc.this())?;
-    let client = payload.client.clone();
-    let session_id = payload.session_id.clone();
-    cx.promise_fut_result(
-        async move {
-            let _ = cdp_network::enable_network(&client, &session_id).await;
-            let val = client
-                .send(
-                    "Network.getRequestPostData",
-                    Some(serde_json::json!({ "requestId": request_id })),
-                    Some(&session_id),
-                )
-                .await?;
-            Ok(val
-                .get("postData")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string())
-        },
-        |cx, body: String| ZqValue::new_string(cx, &body),
-    )
+    with_page_payload(cx, cc.this(), |payload| {
+        let client = payload.client.clone();
+        let session_id = payload.session_id.clone();
+        cx.promise_fut_result(
+            async move {
+                let _ = cdp_network::enable_network(&client, &session_id).await;
+                let val = client
+                    .send(
+                        "Network.getRequestPostData",
+                        Some(serde_json::json!({ "requestId": request_id })),
+                        Some(&session_id),
+                    )
+                    .await?;
+                Ok(val
+                    .get("postData")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string())
+            },
+            |cx, body: String| ZqValue::new_string(cx, &body),
+        )
+    })?
 }

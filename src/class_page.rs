@@ -9,7 +9,7 @@ use std::{
 
 use tokio::sync::broadcast;
 use zuqe_zapi::*;
-use zuqe_zapi_macros::{zq_class, zq_class_impl, zq_method};
+use zuqe_zapi::macros::{zq_class, zq_class_impl, zq_method};
 
 use crate::{args, cdp, helpers, input, log::LogBuffer, network};
 
@@ -138,36 +138,37 @@ impl JSPage {
     #[zq_method]
     fn navigate<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
         let url = args::arg_string(cx, &cc, 0, "url")?;
-        let payload = get_page_payload(cx, cc.this())?;
-        let client = payload.client.clone();
-        let session_id = payload.session_id.clone();
-        cx.promise_fut_result(
-            async move {
-                let resp = client
-                    .send(
-                        "Page.navigate",
-                        Some(serde_json::json!({ "url": url })),
-                        Some(&session_id),
-                    )
-                    .await?;
-                // `Page.navigate` answers with success even when the browser
-                // could not load the URL 鈥?the failure is in `errorText`
-                // (measured: a refused port yields `net::ERR_UNSAFE_PORT`).
-                // Discarding the result made a dead navigation resolve.
-                if let Some(err) = resp
-                    .get("errorText")
-                    .and_then(|v| v.as_str())
-                    .filter(|s| !s.is_empty())
-                {
-                    return Err(format!("navigate failed: {err}"));
-                }
-                if resp.get("isDownload").and_then(|v| v.as_bool()) == Some(true) {
-                    return Err("navigate resulted in a download, not a page".to_string());
-                }
-                Ok(())
-            },
-            |_cx, ()| Ok(ZqValue::undefined()),
-        )
+        with_page_payload(cx, cc.this(), |payload| {
+            let client = payload.client.clone();
+            let session_id = payload.session_id.clone();
+            cx.promise_fut_result(
+                async move {
+                    let resp = client
+                        .send(
+                            "Page.navigate",
+                            Some(serde_json::json!({ "url": url })),
+                            Some(&session_id),
+                        )
+                        .await?;
+                    // `Page.navigate` answers with success even when the browser
+                    // could not load the URL 鈥?the failure is in `errorText`
+                    // (measured: a refused port yields `net::ERR_UNSAFE_PORT`).
+                    // Discarding the result made a dead navigation resolve.
+                    if let Some(err) = resp
+                        .get("errorText")
+                        .and_then(|v| v.as_str())
+                        .filter(|s| !s.is_empty())
+                    {
+                        return Err(format!("navigate failed: {err}"));
+                    }
+                    if resp.get("isDownload").and_then(|v| v.as_bool()) == Some(true) {
+                        return Err("navigate resulted in a download, not a page".to_string());
+                    }
+                    Ok(())
+                },
+                |_cx, ()| Ok(ZqValue::undefined()),
+            )
+        })?
     }
 
     /// `page.waitForSelector(selector, timeoutMs?)`
@@ -753,13 +754,14 @@ impl JSPage {
     /// `page.close()`
     #[zq_method]
     fn close<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
-        let payload = get_page_payload(cx, cc.this())?;
-        let client = payload.client.clone();
-        let target_id = payload.target_id.clone();
-        cx.promise_fut_result(
-            async move { client.close_target(&target_id).await },
-            |_cx, ()| Ok(ZqValue::undefined()),
-        )
+        with_page_payload(cx, cc.this(), |payload| {
+            let client = payload.client.clone();
+            let target_id = payload.target_id.clone();
+            cx.promise_fut_result(
+                async move { client.close_target(&target_id).await },
+                |_cx, ()| Ok(ZqValue::undefined()),
+            )
+        })?
     }
 
     // 鈹€鈹€ Page domain 鈥?extended 鈹€鈹€
@@ -1224,21 +1226,22 @@ impl JSPage {
 // Payload accessor
 // ---------------------------------------------------------------------------
 
-pub(crate) fn get_page_payload<'a>(
-    cx: ZqCtx<'a>,
-    val: ZqValue<'a>,
-) -> Result<&'a PagePayload, ZqError> {
-    JSPage::payload(cx, val).ok_or_else(|| cx.throw_type("not a Page instance"))
+pub(crate) fn with_page_payload<R>(
+    cx: ZqCtx<'_>,
+    val: ZqValue<'_>,
+    f: impl for<'x> FnOnce(&'x PagePayload) -> R,
+) -> Result<R, ZqError> {
+    JSPage::with_payload(val, f).ok_or_else(|| cx.throw_type("not a Page instance"))
 }
 
 /// Clone the CDP client out of a Page instance.
 pub(crate) fn get_page_client(cx: ZqCtx, val: ZqValue) -> Result<cdp::CdpClient, ZqError> {
-    get_page_payload(cx, val).map(|p| p.client.clone())
+    with_page_payload(cx, val, |p| p.client.clone())
 }
 
 /// Clone the session id out of a Page instance.
 pub(crate) fn get_page_session(cx: ZqCtx, val: ZqValue) -> Result<String, ZqError> {
-    get_page_payload(cx, val).map(|p| p.session_id.clone())
+    with_page_payload(cx, val, |p| p.session_id.clone())
 }
 
 // ---------------------------------------------------------------------------
@@ -1251,16 +1254,17 @@ pub(crate) fn send_page_void_cmd<'a>(
     method: &'static str,
     params: Option<serde_json::Value>,
 ) -> Result<ZqValue<'a>, ZqError> {
-    let payload = get_page_payload(cx, cc.this())?;
-    let client = payload.client.clone();
-    let session_id = payload.session_id.clone();
-    cx.promise_fut_result(
-        async move {
-            client.send(method, params, Some(&session_id)).await?;
-            Ok(())
-        },
-        |_cx, ()| Ok(ZqValue::undefined()),
-    )
+    with_page_payload(cx, cc.this(), |payload| {
+        let client = payload.client.clone();
+        let session_id = payload.session_id.clone();
+        cx.promise_fut_result(
+            async move {
+                client.send(method, params, Some(&session_id)).await?;
+                Ok(())
+            },
+            |_cx, ()| Ok(ZqValue::undefined()),
+        )
+    })?
 }
 
 // ---------------------------------------------------------------------------
@@ -1366,36 +1370,37 @@ fn navigate_history<'a>(
     cc: &ZqCallInfo<'a>,
     delta: i64,
 ) -> Result<ZqValue<'a>, ZqError> {
-    let payload = get_page_payload(cx, cc.this())?;
-    let client = payload.client.clone();
-    let session_id = payload.session_id.clone();
-    cx.promise_fut_result(
-        async move {
-            let hist = client
-                .send("Page.getNavigationHistory", None, Some(&session_id))
-                .await?;
-            let current = hist
-                .get("currentIndex")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(0);
-            let entries = hist.get("entries").and_then(|v| v.as_array());
-            let target = current + delta;
-            let id = entries
-                .and_then(|arr| arr.get(target as usize))
-                .and_then(|e| e.get("id"))
-                .and_then(|v| v.as_i64());
-            let Some(entry_id) = id else {
-                return Err("no history entry in that direction".to_string());
-            };
-            client
-                .send(
-                    "Page.navigateToHistoryEntry",
-                    Some(serde_json::json!({ "entryId": entry_id })),
-                    Some(&session_id),
-                )
-                .await?;
-            Ok(())
-        },
-        |_cx, ()| Ok(ZqValue::undefined()),
-    )
+    with_page_payload(cx, cc.this(), |payload| {
+        let client = payload.client.clone();
+        let session_id = payload.session_id.clone();
+        cx.promise_fut_result(
+            async move {
+                let hist = client
+                    .send("Page.getNavigationHistory", None, Some(&session_id))
+                    .await?;
+                let current = hist
+                    .get("currentIndex")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                let entries = hist.get("entries").and_then(|v| v.as_array());
+                let target = current + delta;
+                let id = entries
+                    .and_then(|arr| arr.get(target as usize))
+                    .and_then(|e| e.get("id"))
+                    .and_then(|v| v.as_i64());
+                let Some(entry_id) = id else {
+                    return Err("no history entry in that direction".to_string());
+                };
+                client
+                    .send(
+                        "Page.navigateToHistoryEntry",
+                        Some(serde_json::json!({ "entryId": entry_id })),
+                        Some(&session_id),
+                    )
+                    .await?;
+                Ok(())
+            },
+            |_cx, ()| Ok(ZqValue::undefined()),
+        )
+    })?
 }

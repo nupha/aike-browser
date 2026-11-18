@@ -10,7 +10,7 @@ use zuqe_zapi::*;
 
 use crate::{
     args, cdp_input,
-    class_page::{get_enum_prop, get_i64_prop, get_page_payload, send_page_void_cmd},
+    class_page::{get_enum_prop, get_i64_prop, send_page_void_cmd, with_page_payload},
     dom,
 };
 
@@ -42,12 +42,13 @@ pub(crate) fn js_page_mouse_click<'a>(
     let x = args::arg_f64(cx, &cc, 0, "x")?;
     let y = args::arg_f64(cx, &cc, 1, "y")?;
     let (button, click_count) = click_options(cx, &cc)?;
-    let payload = get_page_payload(cx, cc.this())?;
-    let client = payload.client.clone();
-    let session_id = payload.session_id.clone();
-    cx.promise_fut_void(async move {
-        cdp_input::mouse_click(&client, &session_id, x, y, &button, click_count).await
-    })
+    with_page_payload(cx, cc.this(), |payload| {
+        let client = payload.client.clone();
+        let session_id = payload.session_id.clone();
+        cx.promise_fut_void(async move {
+            cdp_input::mouse_click(&client, &session_id, x, y, &button, click_count).await
+        })
+    })?
 }
 
 /// `page.mouseMove(x, y)`
@@ -57,10 +58,11 @@ pub(crate) fn js_page_mouse_move<'a>(
 ) -> Result<ZqValue<'a>, ZqError> {
     let x = args::arg_f64(cx, &cc, 0, "x")?;
     let y = args::arg_f64(cx, &cc, 1, "y")?;
-    let payload = get_page_payload(cx, cc.this())?;
-    let client = payload.client.clone();
-    let session_id = payload.session_id.clone();
-    cx.promise_fut_void(async move { cdp_input::mouse_move(&client, &session_id, x, y).await })
+    with_page_payload(cx, cc.this(), |payload| {
+        let client = payload.client.clone();
+        let session_id = payload.session_id.clone();
+        cx.promise_fut_void(async move { cdp_input::mouse_move(&client, &session_id, x, y).await })
+    })?
 }
 
 /// `page.mouseDown(x, y, options?)`
@@ -71,12 +73,13 @@ pub(crate) fn js_page_mouse_down<'a>(
     let x = args::arg_f64(cx, &cc, 0, "x")?;
     let y = args::arg_f64(cx, &cc, 1, "y")?;
     let (button, click_count) = click_options(cx, &cc)?;
-    let payload = get_page_payload(cx, cc.this())?;
-    let client = payload.client.clone();
-    let session_id = payload.session_id.clone();
-    cx.promise_fut_void(async move {
-        cdp_input::mouse_down(&client, &session_id, x, y, &button, click_count).await
-    })
+    with_page_payload(cx, cc.this(), |payload| {
+        let client = payload.client.clone();
+        let session_id = payload.session_id.clone();
+        cx.promise_fut_void(async move {
+            cdp_input::mouse_down(&client, &session_id, x, y, &button, click_count).await
+        })
+    })?
 }
 
 /// `page.mouseUp(x, y, options?)`
@@ -87,12 +90,13 @@ pub(crate) fn js_page_mouse_up<'a>(
     let x = args::arg_f64(cx, &cc, 0, "x")?;
     let y = args::arg_f64(cx, &cc, 1, "y")?;
     let (button, click_count) = click_options(cx, &cc)?;
-    let payload = get_page_payload(cx, cc.this())?;
-    let client = payload.client.clone();
-    let session_id = payload.session_id.clone();
-    cx.promise_fut_void(async move {
-        cdp_input::mouse_up(&client, &session_id, x, y, &button, click_count).await
-    })
+    with_page_payload(cx, cc.this(), |payload| {
+        let client = payload.client.clone();
+        let session_id = payload.session_id.clone();
+        cx.promise_fut_void(async move {
+            cdp_input::mouse_up(&client, &session_id, x, y, &button, click_count).await
+        })
+    })?
 }
 
 /// `page.keyPress(key, options?)`
@@ -111,12 +115,13 @@ pub(crate) fn js_page_key_press<'a>(
     // Reject an unusable key here rather than letting Chrome answer with
     // `Invalid 'text' parameter` or typing the wrong character.
     cdp_input::resolve_key(&key).map_err(|e| cx.throw_type(&e))?;
-    let payload = get_page_payload(cx, cc.this())?;
-    let client = payload.client.clone();
-    let session_id = payload.session_id.clone();
-    cx.promise_fut_void(
-        async move { cdp_input::press_key(&client, &session_id, &key, modifiers).await },
-    )
+    with_page_payload(cx, cc.this(), |payload| {
+        let client = payload.client.clone();
+        let session_id = payload.session_id.clone();
+        cx.promise_fut_void(async move {
+            cdp_input::press_key(&client, &session_id, &key, modifiers).await
+        })
+    })?
 }
 
 /// `page.dragAndDrop(sourceSelector, targetSelector)`
@@ -134,20 +139,21 @@ pub(crate) fn js_page_drag_and_drop<'a>(
     // onto itself and resolve.
     let source = args::arg_string(cx, &cc, 0, "sourceSelector")?;
     let target = args::arg_string(cx, &cc, 1, "targetSelector")?;
-    let payload = get_page_payload(cx, cc.this())?;
-    let client = payload.client.clone();
-    let session_id = payload.session_id.clone();
-    cx.promise_fut_void(async move {
-        let (sx, sy) = dom::content_center(&client, &session_id, &source).await?;
-        let (tx, ty) = dom::content_center(&client, &session_id, &target).await?;
-        cdp_input::mouse_move(&client, &session_id, sx, sy).await?;
-        cdp_input::mouse_down(&client, &session_id, sx, sy, "left", 1).await?;
-        cdp_input::mouse_move_dragging(&client, &session_id, tx, ty, LEFT_BUTTON_MASK).await?;
-        // The drop is dispatched explicitly rather than inferred from the
-        // release; a release alone leaves the gesture to the renderer.
-        cdp_input::drag_event(&client, &session_id, "drop", tx, ty).await?;
-        cdp_input::mouse_up(&client, &session_id, tx, ty, "left", 1).await
-    })
+    with_page_payload(cx, cc.this(), |payload| {
+        let client = payload.client.clone();
+        let session_id = payload.session_id.clone();
+        cx.promise_fut_void(async move {
+            let (sx, sy) = dom::content_center(&client, &session_id, &source).await?;
+            let (tx, ty) = dom::content_center(&client, &session_id, &target).await?;
+            cdp_input::mouse_move(&client, &session_id, sx, sy).await?;
+            cdp_input::mouse_down(&client, &session_id, sx, sy, "left", 1).await?;
+            cdp_input::mouse_move_dragging(&client, &session_id, tx, ty, LEFT_BUTTON_MASK).await?;
+            // The drop is dispatched explicitly rather than inferred from the
+            // release; a release alone leaves the gesture to the renderer.
+            cdp_input::drag_event(&client, &session_id, "drop", tx, ty).await?;
+            cdp_input::mouse_up(&client, &session_id, tx, ty, "left", 1).await
+        })
+    })?
 }
 
 /// `Input.dispatchMouseEvent.buttons` bit for the left button.
