@@ -8,7 +8,7 @@
 // Run:
 //   AIKE_LIB_PATH=target/debug aike -m tests/import_zapi.mjs
 
-import { Browser } from "./browser.aike";
+import { Browser } from "browser";
 
 let pass = 0;
 let fail = 0;

@@ -126,7 +126,7 @@ pub(crate) fn js_page_on_log<'a>(
         // The callback is still looked up per delivery (rather than captured) so a
         // re-registered listener takes effect and the GC keeps it alive.
         let cb_session = session_id.clone();
-        let tx = cx.spawn_event_job("log", move |cx, params: serde_json::Value| {
+        let tx = crate::job::spawn_event_job(cx, "log", move |cx, params: serde_json::Value| {
             let cb = with_state(cx, |st| st.log_console_callbacks.get(&cb_session).copied());
             if let Some(cb) = cb
                 && let Ok(obj) = ZqValue::from_json(cx, &params)

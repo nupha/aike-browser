@@ -19,6 +19,7 @@ mod fetch;
 mod helpers;
 mod input;
 mod io;
+mod job;
 mod log;
 mod network;
 mod overlay;
@@ -133,7 +134,7 @@ impl BrowserState {
     ///
     /// `scope` is the session id for page-level listeners and the connection id
     /// rendered as a string for the browser-level certificate listener. The
-    /// superseded `ZqWakeSender` is dropped with the old task, which disconnects
+    /// superseded wake sender is dropped with the old task, which disconnects
     /// the old event job.
     pub(crate) fn set_listener_task(
         &mut self,

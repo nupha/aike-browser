@@ -76,7 +76,7 @@ pub(crate) fn js_page_set_request_interception<'a>(
         // captured) so a re-registered listener takes effect and the GC keeps it
         // alive.
         let cb_session = session_id.clone();
-        let tx = cx.spawn_event_job("fetch", move |cx, params: serde_json::Value| {
+        let tx = crate::job::spawn_event_job(cx, "fetch", move |cx, params: serde_json::Value| {
             let request_id = params
                 .get("requestId")
                 .and_then(|v| v.as_str())

@@ -209,7 +209,7 @@ pub(crate) fn js_page_on_console<'a>(
     // The callback is still looked up per delivery (rather than captured) so a
     // re-registered listener takes effect and the GC keeps it alive.
     let cb_session = session_id.clone();
-    let tx = cx.spawn_event_job("console", move |cx, params: serde_json::Value| {
+    let tx = crate::job::spawn_event_job(cx, "console", move |cx, params: serde_json::Value| {
         let cb = with_state(cx, |st| {
             st.runtime_console_callbacks.get(&cb_session).copied()
         });
