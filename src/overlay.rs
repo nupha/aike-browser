@@ -45,27 +45,33 @@ pub(crate) fn js_page_highlight<'a>(
     }
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut_void(async move {
-        // Neither call may be swallowed: with the domain off, or the node not
-        // paintable, `highlight` used to resolve without drawing anything and
-        // without a word about why.
-        //
-        // `Overlay` is layered on `DOM` and answers "DOM should be enabled
-        // first" otherwise — a precondition the old swallowed error hid.
-        let _ = client.send("DOM.enable", None, Some(&session_id)).await;
-        client
-            .send("Overlay.enable", None, Some(&session_id))
-            .await?;
-        let node_id = dom::resolve_selector(&client, &session_id, &selector).await?;
-        client
-            .send(
-                "Overlay.highlightNode",
-                Some(serde_json::json!({ "nodeId": node_id, "highlightConfig": config })),
-                Some(&session_id),
-            )
-            .await?;
-        Ok(())
-    })
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            // Neither call may be swallowed: with the domain off, or the node not
+            // paintable, `highlight` used to resolve without drawing anything and
+            // without a word about why.
+            //
+            // `Overlay` is layered on `DOM` and answers "DOM should be enabled
+            // first" otherwise — a precondition the old swallowed error hid.
+            let _ = client.send("DOM.enable", None, Some(&session_id)).await;
+            client
+                .send("Overlay.enable", None, Some(&session_id))
+                .await?;
+            let node_id = dom::resolve_selector(&client, &session_id, &selector).await?;
+            client
+                .send(
+                    "Overlay.highlightNode",
+                    Some(serde_json::json!({ "nodeId": node_id, "highlightConfig": config })),
+                    Some(&session_id),
+                )
+                .await?;
+            Ok(())
+        },
+        None,
+        &[],
+        |_, ()| Ok(ZqValue::undefined()),
+    )
 }
 
 /// `{ r?, g?, b?, a? }` → `Overlay.HighlightConfig`'s `RGBA`, which requires all

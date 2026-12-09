@@ -19,31 +19,37 @@ pub(crate) fn js_page_get_computed_style<'a>(
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut_json(async move {
-        let node_id = dom::resolve_selector(&client, &session_id, &selector).await?;
-        let _ = client.send("CSS.enable", None, Some(&session_id)).await;
-        let m = client
-            .send(
-                "CSS.getComputedStyleForNode",
-                Some(serde_json::json!({ "nodeId": node_id })),
-                Some(&session_id),
-            )
-            .await?;
-        let entries = m
-            .get("computedStyle")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
-        let mut map = serde_json::Map::new();
-        for e in &entries {
-            if let (Some(name), Some(value)) =
-                (e.get("name").and_then(|v| v.as_str()), e.get("value"))
-            {
-                map.insert(name.to_string(), value.clone());
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            let node_id = dom::resolve_selector(&client, &session_id, &selector).await?;
+            let _ = client.send("CSS.enable", None, Some(&session_id)).await;
+            let m = client
+                .send(
+                    "CSS.getComputedStyleForNode",
+                    Some(serde_json::json!({ "nodeId": node_id })),
+                    Some(&session_id),
+                )
+                .await?;
+            let entries = m
+                .get("computedStyle")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let mut map = serde_json::Map::new();
+            for e in &entries {
+                if let (Some(name), Some(value)) =
+                    (e.get("name").and_then(|v| v.as_str()), e.get("value"))
+                {
+                    map.insert(name.to_string(), value.clone());
+                }
             }
-        }
-        Ok(serde_json::Value::Object(map))
-    })
+            Ok(serde_json::Value::Object(map))
+        },
+        None,
+        &[],
+        |cx, v| ZqValue::from_json(cx, &v),
+    )
 }
 
 /// `page.getMatchedStyles(selector)`
@@ -54,15 +60,21 @@ pub(crate) fn js_page_get_matched_styles<'a>(
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut_json(async move {
-        let node_id = dom::resolve_selector(&client, &session_id, &selector).await?;
-        let _ = client.send("CSS.enable", None, Some(&session_id)).await;
-        client
-            .send(
-                "CSS.getMatchedStylesForNode",
-                Some(serde_json::json!({ "nodeId": node_id })),
-                Some(&session_id),
-            )
-            .await
-    })
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            let node_id = dom::resolve_selector(&client, &session_id, &selector).await?;
+            let _ = client.send("CSS.enable", None, Some(&session_id)).await;
+            client
+                .send(
+                    "CSS.getMatchedStylesForNode",
+                    Some(serde_json::json!({ "nodeId": node_id })),
+                    Some(&session_id),
+                )
+                .await
+        },
+        None,
+        &[],
+        |cx, v| ZqValue::from_json(cx, &v),
+    )
 }

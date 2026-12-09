@@ -25,23 +25,29 @@ pub(crate) fn js_page_start_tracing<'a>(
     let categories = args::opt_arg_string(cx, &cc, 0, "categories")?.unwrap_or_default();
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut_void(async move {
-        // No `options`: it is a free-form trace-config string and the value
-        // that used to be sent ("simplifyNames") is not one Chrome recognises,
-        // so it only looked like a setting.
-        let mut params = serde_json::json!({
-            "bufferUsageReportingInterval": 0,
-            "transferMode": "ReturnAsStream",
-            "streamCompression": "none",
-        });
-        if !categories.is_empty() {
-            params["categories"] = serde_json::Value::String(categories);
-        }
-        client
-            .send("Tracing.start", Some(params), Some(&session_id))
-            .await?;
-        Ok(())
-    })
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            // No `options`: it is a free-form trace-config string and the value
+            // that used to be sent ("simplifyNames") is not one Chrome recognises,
+            // so it only looked like a setting.
+            let mut params = serde_json::json!({
+                "bufferUsageReportingInterval": 0,
+                "transferMode": "ReturnAsStream",
+                "streamCompression": "none",
+            });
+            if !categories.is_empty() {
+                params["categories"] = serde_json::Value::String(categories);
+            }
+            client
+                .send("Tracing.start", Some(params), Some(&session_id))
+                .await?;
+            Ok(())
+        },
+        None,
+        &[],
+        |_, ()| Ok(ZqValue::undefined()),
+    )
 }
 
 /// `page.stopTracing()`
@@ -51,7 +57,9 @@ pub(crate) fn js_page_stop_tracing<'a>(
 ) -> Result<ZqValue<'a>, ZqError> {
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut_string(async move {
+    cx.promise_fut::<_, String, _, _>(
+            ZqPromiseKeepAlive::Always,
+            async move {
         // Subscribe *before* ending the trace: `Tracing.tracingComplete` can
         // arrive immediately, and a subscriber created afterwards waited out
         // the full timeout and then returned an empty string.
@@ -108,5 +116,9 @@ pub(crate) fn js_page_stop_tracing<'a>(
             log::warn!("stopTracing: Chrome reported dataLossOccurred; the trace is incomplete");
         }
         read_io_stream(&client, &session_id, &handle).await
-    })
+    },
+            None,
+            &[],
+            |cx, s| ZqValue::new_string(cx, &s),
+        )
 }

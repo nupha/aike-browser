@@ -12,8 +12,8 @@ use std::sync::{
 };
 
 use zuqe_zapi::ffi::{ZQ_PROP_CONFIGURABLE, ZQ_PROP_ENUMERABLE, ZQ_PROP_WRITABLE};
-use zuqe_zapi::*;
 use zuqe_zapi::macros::{zq_class, zq_class_impl, zq_method, zq_static_method};
+use zuqe_zapi::*;
 
 use crate::{
     args, cdp, chrome,
@@ -134,7 +134,8 @@ impl JSBrowser {
             return Err(cx.throw_type("`spawn`: `args` requires `bin`"));
         }
 
-        cx.promise_fut_result(
+        cx.promise_fut::<_, String, _, _>(
+            ZqPromiseKeepAlive::Always,
             async move {
                 let s = chrome::spawn(
                     bin.as_deref(),
@@ -152,6 +153,8 @@ impl JSBrowser {
                 chrome::register_spawned_child(&handle);
                 Ok((s.bin, s.cdp_url, handle, s.user_data_dir, pid))
             },
+            None,
+            &[],
             |cx, (bin, cdp_url, child, user_data_dir, pid)| {
                 JSBrowserProcess::new_instance(
                     cx,
@@ -198,7 +201,8 @@ impl JSBrowser {
             }
 
             let client_cb = client.clone();
-            cx.promise_fut_result(
+            cx.promise_fut::<_, String, _, _>(
+                ZqPromiseKeepAlive::Always,
                 async move {
                     let mut params = serde_json::json!({ "url": url });
                     if let Some(cid) = context_id {
@@ -227,6 +231,8 @@ impl JSBrowser {
                         .to_string();
                     Ok((target_id, session_id))
                 },
+                None,
+                &[],
                 move |cx, (target_id, session_id)| {
                     let page = JSPage::new_instance(
                         cx,
@@ -259,7 +265,8 @@ impl JSBrowser {
             let chrome_child = payload.chrome_child.clone();
             let user_data_dir = payload.user_data_dir.clone();
             let closed = payload.closed.clone();
-            cx.promise_fut_result(
+            cx.promise_fut::<_, String, _, _>(
+                ZqPromiseKeepAlive::Always,
                 async move {
                     // `lock().await`, never `try_lock()`: losing the race used to
                     // skip the reap *and* the profile-dir cleanup, silently leaking
@@ -292,6 +299,8 @@ impl JSBrowser {
                     closed.store(true, Ordering::SeqCst);
                     Ok(())
                 },
+                None,
+                &[],
                 |_cx, ()| Ok(ZqValue::undefined()),
             )
         })?
@@ -329,8 +338,11 @@ impl JSBrowser {
     #[zq_method(name = "getVersion")]
     fn get_version<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
         let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
-        cx.promise_fut_result(
+        cx.promise_fut::<_, String, _, _>(
+            ZqPromiseKeepAlive::Always,
             async move { client.send("Browser.getVersion", None, None).await },
+            None,
+            &[],
             |cx, v: serde_json::Value| ZqValue::from_json(cx, &v),
         )
     }
@@ -339,7 +351,8 @@ impl JSBrowser {
     #[zq_method(name = "getWindowBounds")]
     fn get_window_bounds<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
         let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
-        cx.promise_fut_result(
+        cx.promise_fut::<_, String, _, _>(
+            ZqPromiseKeepAlive::Always,
             async move {
                 let wid = browser_window_id(&client).await?;
                 client
@@ -350,6 +363,8 @@ impl JSBrowser {
                     )
                     .await
             },
+            None,
+            &[],
             |cx, v: serde_json::Value| ZqValue::from_json(cx, &v),
         )
     }
@@ -384,7 +399,8 @@ impl JSBrowser {
         }
 
         let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
-        cx.promise_fut_result(
+        cx.promise_fut::<_, String, _, _>(
+            ZqPromiseKeepAlive::Always,
             async move {
                 let wid = browser_window_id(&client).await?;
                 client
@@ -396,6 +412,8 @@ impl JSBrowser {
                     .await?;
                 Ok(())
             },
+            None,
+            &[],
             |_cx, ()| Ok(ZqValue::undefined()),
         )
     }
@@ -492,7 +510,8 @@ fn browser_promise<'a>(cx: ZqCtx<'a>, req: LaunchRequest) -> Result<ZqValue<'a>,
         cdp_url,
     } = req;
 
-    cx.promise_fut_result(
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
         async move {
             if let Some(url) = cdp_url {
                 cdp::CdpClient::connect(&url)
@@ -528,6 +547,8 @@ fn browser_promise<'a>(cx: ZqCtx<'a>, req: LaunchRequest) -> Result<ZqValue<'a>,
                 }
             }
         },
+        None,
+        &[],
         |cx, (client, child, user_data_dir)| {
             // `child` is `Some` only for `launch()`; `connect()` attaches with
             // no process of its own.
@@ -584,7 +605,8 @@ impl JSBrowserProcess {
             (p.child.clone(), p.user_data_dir.clone(), p.killed.clone())
         })
         .ok_or_else(|| cx.throw_type("not a BrowserProcess instance"))?;
-        cx.promise_fut_result(
+        cx.promise_fut::<_, String, _, _>(
+            ZqPromiseKeepAlive::Always,
             async move {
                 let mut guard = child.lock().await;
                 if let Some(mut child) = guard.take() {
@@ -599,6 +621,8 @@ impl JSBrowserProcess {
                 killed.store(true, Ordering::SeqCst);
                 Ok(())
             },
+            None,
+            &[],
             |_cx, ()| Ok(ZqValue::undefined()),
         )
     }
@@ -650,11 +674,14 @@ pub(crate) fn send_browser_void_cmd<'a>(
     params: Option<serde_json::Value>,
 ) -> Result<ZqValue<'a>, ZqError> {
     let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
-    cx.promise_fut_result(
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
         async move {
             client.send(method, params, None).await?;
             Ok(())
         },
+        None,
+        &[],
         |_cx, ()| Ok(ZqValue::undefined()),
     )
 }

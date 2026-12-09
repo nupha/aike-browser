@@ -55,8 +55,11 @@ pub(crate) fn js_page_query_selector<'a>(
 ) -> Result<ZqValue<'a>, ZqError> {
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut_result(
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
         async move { resolve_selector(&client, &session_id, &selector).await },
+        None,
+        &[],
         |_cx, id| Ok(ZqValue::int32(id as i32)),
     )
 }
@@ -68,7 +71,8 @@ pub(crate) fn js_page_query_selector_all<'a>(
 ) -> Result<ZqValue<'a>, ZqError> {
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut_result(
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
         async move {
             let _ = client.send("DOM.enable", None, Some(&session_id)).await;
             // `depth: 0` — see `resolve_selector`.
@@ -95,6 +99,8 @@ pub(crate) fn js_page_query_selector_all<'a>(
                 .map(|arr| arr.iter().filter_map(|x| x.as_i64()).collect::<Vec<_>>())
                 .unwrap_or_default())
         },
+        None,
+        &[],
         |cx, ids: Vec<i64>| {
             ZqValue::array_from_iter(cx, ids.iter().map(|i| ZqValue::int32(*i as i32)))
         },
@@ -109,46 +115,58 @@ pub(crate) fn js_page_get_attribute<'a>(
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let name = args::arg_string(cx, &cc, 1, "name")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut_json(async move {
-        let node_id = resolve_selector(&client, &session_id, &selector).await?;
-        let a = client
-            .send(
-                "DOM.getAttributes",
-                Some(serde_json::json!({ "nodeId": node_id })),
-                Some(&session_id),
-            )
-            .await?;
-        let attrs = a
-            .get("attributes")
-            .and_then(|v| v.as_array())
-            .cloned()
-            .unwrap_or_default();
-        let mut i = 0;
-        while i + 1 < attrs.len() {
-            if attrs[i].as_str() == Some(&name) {
-                return Ok(attrs[i + 1].clone());
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            let node_id = resolve_selector(&client, &session_id, &selector).await?;
+            let a = client
+                .send(
+                    "DOM.getAttributes",
+                    Some(serde_json::json!({ "nodeId": node_id })),
+                    Some(&session_id),
+                )
+                .await?;
+            let attrs = a
+                .get("attributes")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let mut i = 0;
+            while i + 1 < attrs.len() {
+                if attrs[i].as_str() == Some(&name) {
+                    return Ok(attrs[i + 1].clone());
+                }
+                i += 2;
             }
-            i += 2;
-        }
-        Ok(serde_json::Value::Null)
-    })
+            Ok(serde_json::Value::Null)
+        },
+        None,
+        &[],
+        |cx, v| ZqValue::from_json(cx, &v),
+    )
 }
 
 /// `page.focus(selector)`
 pub(crate) fn js_page_focus<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut_void(async move {
-        let node_id = resolve_selector(&client, &session_id, &selector).await?;
-        client
-            .send(
-                "DOM.focus",
-                Some(serde_json::json!({ "nodeId": node_id })),
-                Some(&session_id),
-            )
-            .await?;
-        Ok(())
-    })
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            let node_id = resolve_selector(&client, &session_id, &selector).await?;
+            client
+                .send(
+                    "DOM.focus",
+                    Some(serde_json::json!({ "nodeId": node_id })),
+                    Some(&session_id),
+                )
+                .await?;
+            Ok(())
+        },
+        None,
+        &[],
+        |_, ()| Ok(ZqValue::undefined()),
+    )
 }
 
 /// `page.getBoxModel(selector)`
@@ -158,17 +176,23 @@ pub(crate) fn js_page_get_box_model<'a>(
 ) -> Result<ZqValue<'a>, ZqError> {
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut_json(async move {
-        let node_id = resolve_selector(&client, &session_id, &selector).await?;
-        let m = client
-            .send(
-                "DOM.getBoxModel",
-                Some(serde_json::json!({ "nodeId": node_id })),
-                Some(&session_id),
-            )
-            .await?;
-        Ok(m.get("model").cloned().unwrap_or(serde_json::Value::Null))
-    })
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            let node_id = resolve_selector(&client, &session_id, &selector).await?;
+            let m = client
+                .send(
+                    "DOM.getBoxModel",
+                    Some(serde_json::json!({ "nodeId": node_id })),
+                    Some(&session_id),
+                )
+                .await?;
+            Ok(m.get("model").cloned().unwrap_or(serde_json::Value::Null))
+        },
+        None,
+        &[],
+        |cx, v| ZqValue::from_json(cx, &v),
+    )
 }
 
 /// `page.remove(selector)`
@@ -178,17 +202,23 @@ pub(crate) fn js_page_remove<'a>(
 ) -> Result<ZqValue<'a>, ZqError> {
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut_void(async move {
-        let node_id = resolve_selector(&client, &session_id, &selector).await?;
-        client
-            .send(
-                "DOM.removeNode",
-                Some(serde_json::json!({ "nodeId": node_id })),
-                Some(&session_id),
-            )
-            .await?;
-        Ok(())
-    })
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            let node_id = resolve_selector(&client, &session_id, &selector).await?;
+            client
+                .send(
+                    "DOM.removeNode",
+                    Some(serde_json::json!({ "nodeId": node_id })),
+                    Some(&session_id),
+                )
+                .await?;
+            Ok(())
+        },
+        None,
+        &[],
+        |_, ()| Ok(ZqValue::undefined()),
+    )
 }
 
 /// Center of a node's content box via `DOM.getBoxModel` (by `nodeId`).
@@ -254,10 +284,16 @@ fn quad_center(model: Option<&serde_json::Value>) -> Result<(f64, f64), String> 
 pub(crate) fn js_page_click<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut_void(async move {
-        let (cxp, cyp) = content_center(&client, &session_id, &selector).await?;
-        cdp_input::mouse_click(&client, &session_id, cxp, cyp, "left", 1).await
-    })
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            let (cxp, cyp) = content_center(&client, &session_id, &selector).await?;
+            cdp_input::mouse_click(&client, &session_id, cxp, cyp, "left", 1).await
+        },
+        None,
+        &[],
+        |_, ()| Ok(ZqValue::undefined()),
+    )
 }
 
 /// `page.type(selector, text)`
@@ -265,24 +301,30 @@ pub(crate) fn js_page_type<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqVa
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let text = args::arg_string(cx, &cc, 1, "text")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut_void(async move {
-        let node_id = resolve_selector(&client, &session_id, &selector).await?;
-        client
-            .send(
-                "DOM.focus",
-                Some(serde_json::json!({ "nodeId": node_id })),
-                Some(&session_id),
-            )
-            .await?;
-        client
-            .send(
-                "Input.insertText",
-                Some(serde_json::json!({ "text": text })),
-                Some(&session_id),
-            )
-            .await?;
-        Ok(())
-    })
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            let node_id = resolve_selector(&client, &session_id, &selector).await?;
+            client
+                .send(
+                    "DOM.focus",
+                    Some(serde_json::json!({ "nodeId": node_id })),
+                    Some(&session_id),
+                )
+                .await?;
+            client
+                .send(
+                    "Input.insertText",
+                    Some(serde_json::json!({ "text": text })),
+                    Some(&session_id),
+                )
+                .await?;
+            Ok(())
+        },
+        None,
+        &[],
+        |_, ()| Ok(ZqValue::undefined()),
+    )
 }
 
 /// Build the aria-node JSON string from a raw `Accessibility.getFullAXTree` result.
@@ -394,20 +436,26 @@ pub(crate) fn js_page_aria_snapshot<'a>(
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut_string(async move {
-        let _ = client
-            .send("Accessibility.enable", None, Some(&session_id))
-            .await;
-        let tree = client
-            .send("Accessibility.getFullAXTree", None, Some(&session_id))
-            .await;
-        // `Accessibility.enable` keeps the whole a11y tree live, which the
-        // protocol warns measurably slows the page down until it is disabled.
-        let _ = client
-            .send("Accessibility.disable", None, Some(&session_id))
-            .await;
-        tree.map(|val| build_aria_nodes(&val))
-    })
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            let _ = client
+                .send("Accessibility.enable", None, Some(&session_id))
+                .await;
+            let tree = client
+                .send("Accessibility.getFullAXTree", None, Some(&session_id))
+                .await;
+            // `Accessibility.enable` keeps the whole a11y tree live, which the
+            // protocol warns measurably slows the page down until it is disabled.
+            let _ = client
+                .send("Accessibility.disable", None, Some(&session_id))
+                .await;
+            tree.map(|val| build_aria_nodes(&val))
+        },
+        None,
+        &[],
+        |cx, s| ZqValue::new_string(cx, &s),
+    )
 }
 
 /// `page.clickBackendNode(backendNodeId)`
@@ -423,10 +471,16 @@ pub(crate) fn js_page_click_backend_node<'a>(
     }
     let backend_node_id = backend_node_id as u64;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut_void(async move {
-        let (cxp, cyp) = backend_center(&client, &session_id, backend_node_id).await?;
-        cdp_input::mouse_click(&client, &session_id, cxp, cyp, "left", 1).await
-    })
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            let (cxp, cyp) = backend_center(&client, &session_id, backend_node_id).await?;
+            cdp_input::mouse_click(&client, &session_id, cxp, cyp, "left", 1).await
+        },
+        None,
+        &[],
+        |_, ()| Ok(ZqValue::undefined()),
+    )
 }
 
 /// `page.typeBackendNode(backendNodeId, text)`
@@ -443,17 +497,23 @@ pub(crate) fn js_page_type_backend_node<'a>(
     let backend_node_id = backend_node_id as u64;
     let text = args::arg_string(cx, &cc, 1, "text")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut_void(async move {
-        let _ = client.send("DOM.enable", None, Some(&session_id)).await;
-        client
-            .send(
-                "DOM.focus",
-                Some(serde_json::json!({ "backendNodeId": backend_node_id })),
-                Some(&session_id),
-            )
-            .await?;
-        cdp_input::insert_text(&client, &session_id, &text).await
-    })
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            let _ = client.send("DOM.enable", None, Some(&session_id)).await;
+            client
+                .send(
+                    "DOM.focus",
+                    Some(serde_json::json!({ "backendNodeId": backend_node_id })),
+                    Some(&session_id),
+                )
+                .await?;
+            cdp_input::insert_text(&client, &session_id, &text).await
+        },
+        None,
+        &[],
+        |_, ()| Ok(ZqValue::undefined()),
+    )
 }
 
 /// `page.getNodeValue(selector)` → outerHTML (string).
@@ -463,18 +523,24 @@ pub(crate) fn js_page_get_node_value<'a>(
 ) -> Result<ZqValue<'a>, ZqError> {
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut_string(async move {
-        let node_id = resolve_selector(&client, &session_id, &selector).await?;
-        let m = client
-            .send(
-                "DOM.getOuterHTML",
-                Some(serde_json::json!({ "nodeId": node_id })),
-                Some(&session_id),
-            )
-            .await?;
-        m.get("outerHTML")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .ok_or_else(|| "no outerHTML".to_string())
-    })
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            let node_id = resolve_selector(&client, &session_id, &selector).await?;
+            let m = client
+                .send(
+                    "DOM.getOuterHTML",
+                    Some(serde_json::json!({ "nodeId": node_id })),
+                    Some(&session_id),
+                )
+                .await?;
+            m.get("outerHTML")
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+                .ok_or_else(|| "no outerHTML".to_string())
+        },
+        None,
+        &[],
+        |cx, s| ZqValue::new_string(cx, &s),
+    )
 }

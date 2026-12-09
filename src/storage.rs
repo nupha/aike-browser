@@ -39,7 +39,8 @@ pub(crate) fn js_page_get_storage_key_for_frame<'a>(
     let frame_id = args::arg_string(cx, &cc, 0, "frameId")?;
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut_result(
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
         async move {
             let val = client
                 .send(
@@ -53,6 +54,8 @@ pub(crate) fn js_page_get_storage_key_for_frame<'a>(
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string()))
         },
+        None,
+        &[],
         |cx, key: Option<String>| match key {
             Some(k) => ZqValue::new_string(cx, &k),
             None => Ok(ZqValue::null()),

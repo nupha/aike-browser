@@ -32,10 +32,10 @@ pub use {class_browser::JSBrowser, class_page::JSPage};
 
 use std::collections::{HashMap, HashSet};
 
+use zuqe_zapi::macros::zq_module;
 use zuqe_zapi::{
     ZqCtx, ZqError, ZqGcTrace, ZqGcTraceCtx, ZqRawValue, ZqRuntime, ZqRuntimeState, ZqValue,
 };
-use zuqe_zapi::macros::zq_module;
 
 use cdp::CdpClient;
 use chrome::kill_all_spawned_browsers;

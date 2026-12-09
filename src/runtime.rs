@@ -43,30 +43,36 @@ pub(crate) fn js_page_call_function_on<'a>(
 
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut_json(async move {
-        let val = client
-            .send(
-                "Runtime.callFunctionOn",
-                Some(serde_json::json!({
-                    "objectId": object_id,
-                    "functionDeclaration": fn_src,
-                    "arguments": call_args,
-                    "returnByValue": true,
-                    // Without this a returned promise resolves to `null`.
-                    "awaitPromise": true,
-                })),
-                Some(&session_id),
-            )
-            .await?;
-        if let Some(details) = val.get("exceptionDetails") {
-            return Err(format_exception(details));
-        }
-        Ok(val
-            .get("result")
-            .and_then(|x| x.get("value"))
-            .cloned()
-            .unwrap_or(serde_json::Value::Null))
-    })
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            let val = client
+                .send(
+                    "Runtime.callFunctionOn",
+                    Some(serde_json::json!({
+                        "objectId": object_id,
+                        "functionDeclaration": fn_src,
+                        "arguments": call_args,
+                        "returnByValue": true,
+                        // Without this a returned promise resolves to `null`.
+                        "awaitPromise": true,
+                    })),
+                    Some(&session_id),
+                )
+                .await?;
+            if let Some(details) = val.get("exceptionDetails") {
+                return Err(format_exception(details));
+            }
+            Ok(val
+                .get("result")
+                .and_then(|x| x.get("value"))
+                .cloned()
+                .unwrap_or(serde_json::Value::Null))
+        },
+        None,
+        &[],
+        |cx, v| ZqValue::from_json(cx, &v),
+    )
 }
 
 /// `page.getProperties(objectId)`
@@ -77,55 +83,61 @@ pub(crate) fn js_page_get_properties<'a>(
     let object_id = args::arg_string(cx, &cc, 0, "objectId")?;
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut_json(async move {
-        let props = client
-            .send(
-                "Runtime.getProperties",
-                Some(serde_json::json!({ "objectId": object_id, "ownProperties": true })),
-                Some(&session_id),
-            )
-            .await?
-            .get("result")
-            .and_then(|a| a.as_array())
-            .cloned()
-            .unwrap_or_default();
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            let props = client
+                .send(
+                    "Runtime.getProperties",
+                    Some(serde_json::json!({ "objectId": object_id, "ownProperties": true })),
+                    Some(&session_id),
+                )
+                .await?
+                .get("result")
+                .and_then(|a| a.as_array())
+                .cloned()
+                .unwrap_or_default();
 
-        // Build a name -> value map. Primitive values come inline via `value`;
-        // object/array values only carry an `objectId`, so resolve them by value
-        // with a callFunctionOn round-trip.
-        let mut map = serde_json::Map::new();
-        for p in &props {
-            let Some(name) = p.get("name").and_then(|x| x.as_str()) else {
-                continue;
-            };
-            let remote = p.get("value");
-            let resolved = if let Some(v) = remote.and_then(|x| x.get("value")) {
-                v.clone()
-            } else if let Some(oid) = remote
-                .and_then(|x| x.get("objectId"))
-                .and_then(|x| x.as_str())
-            {
-                client
-                    .send(
-                        "Runtime.callFunctionOn",
-                        Some(serde_json::json!({
-                            "objectId": oid,
-                            "functionDeclaration": "function () { return this; }",
-                            "returnByValue": true,
-                        })),
-                        Some(&session_id),
-                    )
-                    .await
-                    .ok()
-                    .and_then(|j| j.get("result").and_then(|x| x.get("value")).cloned())
-                    .unwrap_or(serde_json::Value::Null)
-            } else {
-                serde_json::Value::Null
-            };
-            map.insert(name.to_string(), resolved);
-        }
-        Ok(serde_json::Value::Object(map))
-    })
+            // Build a name -> value map. Primitive values come inline via `value`;
+            // object/array values only carry an `objectId`, so resolve them by value
+            // with a callFunctionOn round-trip.
+            let mut map = serde_json::Map::new();
+            for p in &props {
+                let Some(name) = p.get("name").and_then(|x| x.as_str()) else {
+                    continue;
+                };
+                let remote = p.get("value");
+                let resolved = if let Some(v) = remote.and_then(|x| x.get("value")) {
+                    v.clone()
+                } else if let Some(oid) = remote
+                    .and_then(|x| x.get("objectId"))
+                    .and_then(|x| x.as_str())
+                {
+                    client
+                        .send(
+                            "Runtime.callFunctionOn",
+                            Some(serde_json::json!({
+                                "objectId": oid,
+                                "functionDeclaration": "function () { return this; }",
+                                "returnByValue": true,
+                            })),
+                            Some(&session_id),
+                        )
+                        .await
+                        .ok()
+                        .and_then(|j| j.get("result").and_then(|x| x.get("value")).cloned())
+                        .unwrap_or(serde_json::Value::Null)
+                } else {
+                    serde_json::Value::Null
+                };
+                map.insert(name.to_string(), resolved);
+            }
+            Ok(serde_json::Value::Object(map))
+        },
+        None,
+        &[],
+        |cx, v| ZqValue::from_json(cx, &v),
+    )
 }
 
 /// `page.evaluateHandle(expr)`
@@ -136,33 +148,39 @@ pub(crate) fn js_page_evaluate_handle<'a>(
     let expr = args::arg_string(cx, &cc, 0, "expression")?;
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut_json(async move {
-        let val = client
-            .send(
-                "Runtime.evaluate",
-                Some(serde_json::json!({
-                    "expression": expr,
-                    "returnByValue": false,
-                })),
-                Some(&session_id),
-            )
-            .await?;
-        if let Some(details) = val.get("exceptionDetails") {
-            return Err(format_exception(details));
-        }
-        let result = val.get("result");
-        let obj_id = result
-            .and_then(|x| x.get("objectId"))
-            .and_then(|x| x.as_str())
-            .unwrap_or("");
-        let mut handle = serde_json::json!({ "objectId": obj_id });
-        // Primitives have no handle; hand the value back so the caller can tell
-        // an empty `objectId` from a real one.
-        if let Some(v) = result.and_then(|x| x.get("value")) {
-            handle["value"] = v.clone();
-        }
-        Ok(handle)
-    })
+    cx.promise_fut::<_, String, _, _>(
+        ZqPromiseKeepAlive::Always,
+        async move {
+            let val = client
+                .send(
+                    "Runtime.evaluate",
+                    Some(serde_json::json!({
+                        "expression": expr,
+                        "returnByValue": false,
+                    })),
+                    Some(&session_id),
+                )
+                .await?;
+            if let Some(details) = val.get("exceptionDetails") {
+                return Err(format_exception(details));
+            }
+            let result = val.get("result");
+            let obj_id = result
+                .and_then(|x| x.get("objectId"))
+                .and_then(|x| x.as_str())
+                .unwrap_or("");
+            let mut handle = serde_json::json!({ "objectId": obj_id });
+            // Primitives have no handle; hand the value back so the caller can tell
+            // an empty `objectId` from a real one.
+            if let Some(v) = result.and_then(|x| x.get("value")) {
+                handle["value"] = v.clone();
+            }
+            Ok(handle)
+        },
+        None,
+        &[],
+        |cx, v| ZqValue::from_json(cx, &v),
+    )
 }
 
 /// `page.onConsole(callback)` — invoke `callback(msg)` for each

@@ -4,8 +4,8 @@
 //! Browser class — Security domain methods (flat on `Browser`).
 
 use tokio::sync::broadcast;
-use zuqe_zapi::*;
 use zuqe_zapi::macros::zq_function;
+use zuqe_zapi::*;
 
 use crate::{
     Listener, args, class_browser::with_browser_payload, helpers, require_callback, with_state,

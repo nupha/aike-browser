@@ -88,7 +88,8 @@ pub(crate) fn js_page_get_cookies<'a>(
     with_page_payload(cx, cc.this(), |payload| {
         let client = payload.client.clone();
         let session_id = payload.session_id.clone();
-        cx.promise_fut_result(
+        cx.promise_fut::<_, String, _, _>(
+            ZqPromiseKeepAlive::Always,
             async move {
                 let val = cdp_network::get_cookies(&client, &session_id).await?;
                 Ok(val
@@ -97,6 +98,8 @@ pub(crate) fn js_page_get_cookies<'a>(
                     .cloned()
                     .unwrap_or_default())
             },
+            None,
+            &[],
             |cx, cookies: Vec<serde_json::Value>| {
                 // A cookie that cannot be built is skipped rather than failing the
                 // whole listing.
@@ -127,13 +130,16 @@ pub(crate) fn js_page_set_cookie<'a>(
     with_page_payload(cx, cc.this(), |payload| {
         let client = payload.client.clone();
         let session_id = payload.session_id.clone();
-        cx.promise_fut_result(
+        cx.promise_fut::<_, String, _, _>(
+            ZqPromiseKeepAlive::Always,
             async move {
                 let _ = cdp_network::enable_network(&client, &session_id).await;
                 cdp_network::set_cookie(&client, &session_id, serde_json::Value::Object(params))
                     .await?;
                 Ok(())
             },
+            None,
+            &[],
             |_cx, ()| Ok(ZqValue::undefined()),
         )
     })?
@@ -281,8 +287,11 @@ pub(crate) fn js_page_get_response_body<'a>(
     with_page_payload(cx, cc.this(), |payload| {
         let client = payload.client.clone();
         let session_id = payload.session_id.clone();
-        cx.promise_fut_result(
+        cx.promise_fut::<_, String, _, _>(
+            ZqPromiseKeepAlive::Always,
             async move { cdp_network::get_response_body(&client, &session_id, &request_id).await },
+            None,
+            &[],
             |cx, v: serde_json::Value| ZqValue::from_json(cx, &v),
         )
     })?
@@ -298,7 +307,8 @@ pub(crate) fn js_page_start_network_capture<'a>(
         let session_id = payload.session_id.clone();
         let network = payload.network.clone();
 
-        cx.promise_fut_result(
+        cx.promise_fut::<_, String, _, _>(
+            ZqPromiseKeepAlive::Always,
             async move {
                 // Subscribe before `Network.enable`, so an event emitted while the
                 // domain is switching on cannot be dropped.
@@ -338,6 +348,8 @@ pub(crate) fn js_page_start_network_capture<'a>(
                 network.start_capture(handle);
                 Ok(())
             },
+            None,
+            &[],
             |_cx, ()| Ok(ZqValue::undefined()),
         )
     })?
@@ -379,7 +391,8 @@ pub(crate) fn js_page_get_request_post_data<'a>(
     with_page_payload(cx, cc.this(), |payload| {
         let client = payload.client.clone();
         let session_id = payload.session_id.clone();
-        cx.promise_fut_result(
+        cx.promise_fut::<_, String, _, _>(
+            ZqPromiseKeepAlive::Always,
             async move {
                 let _ = cdp_network::enable_network(&client, &session_id).await;
                 let val = client
@@ -395,6 +408,8 @@ pub(crate) fn js_page_get_request_post_data<'a>(
                     .unwrap_or("")
                     .to_string())
             },
+            None,
+            &[],
             |cx, body: String| ZqValue::new_string(cx, &body),
         )
     })?

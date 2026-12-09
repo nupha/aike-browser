@@ -3,10 +3,10 @@
 
 //! Extension-local policy: the tokio runtime backing all CDP async work.
 //!
-//! zapi is deliberately runtime-agnostic (`promise_fut_on` takes a caller-supplied
+//! zapi is deliberately runtime-agnostic (`promise_fut` takes a caller-supplied
 //! executor), so the extension owns its executor here and hands it to
 //! [`ZqCtx::set_default_executor`] once, at module init. After that every promise
-//! goes through zapi's own `promise_fut*` sugar.
+//! goes through the engine so the settlement rules stay in one place.
 
 use std::future::Future;
 use std::pin::Pin;
