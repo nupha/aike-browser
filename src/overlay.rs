@@ -45,7 +45,7 @@ pub(crate) fn js_page_highlight<'a>(
     }
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             // Neither call may be swallowed: with the domain off, or the node not

@@ -88,7 +88,7 @@ pub(crate) fn js_page_get_cookies<'a>(
     with_page_payload(cx, cc.this(), |payload| {
         let client = payload.client.clone();
         let session_id = payload.session_id.clone();
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let val = cdp_network::get_cookies(&client, &session_id).await?;
@@ -130,7 +130,7 @@ pub(crate) fn js_page_set_cookie<'a>(
     with_page_payload(cx, cc.this(), |payload| {
         let client = payload.client.clone();
         let session_id = payload.session_id.clone();
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let _ = cdp_network::enable_network(&client, &session_id).await;
@@ -287,7 +287,7 @@ pub(crate) fn js_page_get_response_body<'a>(
     with_page_payload(cx, cc.this(), |payload| {
         let client = payload.client.clone();
         let session_id = payload.session_id.clone();
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move { cdp_network::get_response_body(&client, &session_id, &request_id).await },
             None,
@@ -307,7 +307,7 @@ pub(crate) fn js_page_start_network_capture<'a>(
         let session_id = payload.session_id.clone();
         let network = payload.network.clone();
 
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 // Subscribe before `Network.enable`, so an event emitted while the
@@ -391,7 +391,7 @@ pub(crate) fn js_page_get_request_post_data<'a>(
     with_page_payload(cx, cc.this(), |payload| {
         let client = payload.client.clone();
         let session_id = payload.session_id.clone();
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let _ = cdp_network::enable_network(&client, &session_id).await;

@@ -141,7 +141,7 @@ impl JSPage {
         with_page_payload(cx, cc.this(), |payload| {
             let client = payload.client.clone();
             let session_id = payload.session_id.clone();
-            cx.promise_fut::<_, String, _, _>(
+            cx.promise_with_future::<_, String, _, _>(
                 ZqPromiseKeepAlive::Always,
                 async move {
                     let resp = client
@@ -188,7 +188,7 @@ impl JSPage {
         let selector_lit = serde_json::to_string(&selector)
             .map_err(|e| cx.throw_type(&format!("selector is not representable: {e}")))?;
 
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,async move {
                 // `document.body` is null until the parser reaches <body>, so
                 // the watcher polls until there is something to observe.
@@ -285,7 +285,7 @@ impl JSPage {
         let client = get_page_client(cx, cc.this())?;
         let session_id = get_page_session(cx, cc.this())?;
 
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let js = format!(
@@ -332,7 +332,7 @@ impl JSPage {
         let client = get_page_client(cx, cc.this())?;
         let session_id = get_page_session(cx, cc.this())?;
 
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let val = client
@@ -380,7 +380,7 @@ impl JSPage {
     fn get_outer_html<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
         let client = get_page_client(cx, cc.this())?;
         let session_id = get_page_session(cx, cc.this())?;
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let val = client
@@ -464,7 +464,7 @@ impl JSPage {
         let client = get_page_client(cx, cc.this())?;
         let session_id = get_page_session(cx, cc.this())?;
 
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let mut params = serde_json::json!({ "format": format });
@@ -539,7 +539,7 @@ impl JSPage {
         let client = get_page_client(cx, cc.this())?;
         let session_id = get_page_session(cx, cc.this())?;
 
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 // Subscribe first: `Page.enable` and the navigation it is waiting
@@ -590,7 +590,7 @@ impl JSPage {
         let client = get_page_client(cx, cc.this())?;
         let session_id = get_page_session(cx, cc.this())?;
 
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let mut params = serde_json::json!({ "accept": accept });
@@ -635,7 +635,7 @@ impl JSPage {
         let client = get_page_client(cx, cc.this())?;
         let session_id = get_page_session(cx, cc.this())?;
 
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let val = client
@@ -674,7 +674,7 @@ impl JSPage {
         let client = get_page_client(cx, cc.this())?;
         let session_id = get_page_session(cx, cc.this())?;
 
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 // `DOM.setFileInputFiles` hands the input the real files; building
@@ -701,7 +701,7 @@ impl JSPage {
     fn get_layout_metrics<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
         let client = get_page_client(cx, cc.this())?;
         let session_id = get_page_session(cx, cc.this())?;
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 client
@@ -720,7 +720,7 @@ impl JSPage {
         let source = args::arg_string(cx, &cc, 0, "source")?;
         let client = get_page_client(cx, cc.this())?;
         let session_id = get_page_session(cx, cc.this())?;
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let val = client
@@ -747,7 +747,7 @@ impl JSPage {
     fn get_frame_tree<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
         let client = get_page_client(cx, cc.this())?;
         let session_id = get_page_session(cx, cc.this())?;
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 client
@@ -796,7 +796,7 @@ impl JSPage {
         with_page_payload(cx, cc.this(), |payload| {
             let client = payload.client.clone();
             let target_id = payload.target_id.clone();
-            cx.promise_fut::<_, String, _, _>(
+            cx.promise_with_future::<_, String, _, _>(
                 ZqPromiseKeepAlive::Always,
                 async move { client.close_target(&target_id).await },
                 None,
@@ -815,7 +815,7 @@ impl JSPage {
         let client = get_page_client(cx, cc.this())?;
         let session_id = get_page_session(cx, cc.this())?;
 
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let tree = client
@@ -887,7 +887,7 @@ impl JSPage {
     ) -> Result<ZqValue<'a>, ZqError> {
         let client = get_page_client(cx, cc.this())?;
         let session_id = get_page_session(cx, cc.this())?;
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 client
@@ -918,7 +918,7 @@ impl JSPage {
         }
         let client = get_page_client(cx, cc.this())?;
         let session_id = get_page_session(cx, cc.this())?;
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let val = client
@@ -1308,7 +1308,7 @@ pub(crate) fn send_page_void_cmd<'a>(
     with_page_payload(cx, cc.this(), |payload| {
         let client = payload.client.clone();
         let session_id = payload.session_id.clone();
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 client.send(method, params, Some(&session_id)).await?;
@@ -1427,7 +1427,7 @@ fn navigate_history<'a>(
     with_page_payload(cx, cc.this(), |payload| {
         let client = payload.client.clone();
         let session_id = payload.session_id.clone();
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let hist = client

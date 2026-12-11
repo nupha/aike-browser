@@ -134,7 +134,7 @@ impl JSBrowser {
             return Err(cx.throw_type("`spawn`: `args` requires `bin`"));
         }
 
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let s = chrome::spawn(
@@ -201,7 +201,7 @@ impl JSBrowser {
             }
 
             let client_cb = client.clone();
-            cx.promise_fut::<_, String, _, _>(
+            cx.promise_with_future::<_, String, _, _>(
                 ZqPromiseKeepAlive::Always,
                 async move {
                     let mut params = serde_json::json!({ "url": url });
@@ -265,7 +265,7 @@ impl JSBrowser {
             let chrome_child = payload.chrome_child.clone();
             let user_data_dir = payload.user_data_dir.clone();
             let closed = payload.closed.clone();
-            cx.promise_fut::<_, String, _, _>(
+            cx.promise_with_future::<_, String, _, _>(
                 ZqPromiseKeepAlive::Always,
                 async move {
                     // `lock().await`, never `try_lock()`: losing the race used to
@@ -338,7 +338,7 @@ impl JSBrowser {
     #[zq_method(name = "getVersion")]
     fn get_version<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
         let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move { client.send("Browser.getVersion", None, None).await },
             None,
@@ -351,7 +351,7 @@ impl JSBrowser {
     #[zq_method(name = "getWindowBounds")]
     fn get_window_bounds<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
         let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let wid = browser_window_id(&client).await?;
@@ -399,7 +399,7 @@ impl JSBrowser {
         }
 
         let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let wid = browser_window_id(&client).await?;
@@ -510,7 +510,7 @@ fn browser_promise<'a>(cx: ZqCtx<'a>, req: LaunchRequest) -> Result<ZqValue<'a>,
         cdp_url,
     } = req;
 
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             if let Some(url) = cdp_url {
@@ -605,7 +605,7 @@ impl JSBrowserProcess {
             (p.child.clone(), p.user_data_dir.clone(), p.killed.clone())
         })
         .ok_or_else(|| cx.throw_type("not a BrowserProcess instance"))?;
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
                 let mut guard = child.lock().await;
@@ -674,7 +674,7 @@ pub(crate) fn send_browser_void_cmd<'a>(
     params: Option<serde_json::Value>,
 ) -> Result<ZqValue<'a>, ZqError> {
     let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             client.send(method, params, None).await?;

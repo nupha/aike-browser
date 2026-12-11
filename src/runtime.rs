@@ -43,7 +43,7 @@ pub(crate) fn js_page_call_function_on<'a>(
 
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let val = client
@@ -83,7 +83,7 @@ pub(crate) fn js_page_get_properties<'a>(
     let object_id = args::arg_string(cx, &cc, 0, "objectId")?;
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let props = client
@@ -148,7 +148,7 @@ pub(crate) fn js_page_evaluate_handle<'a>(
     let expr = args::arg_string(cx, &cc, 0, "expression")?;
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let val = client

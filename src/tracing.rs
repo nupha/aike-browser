@@ -25,7 +25,7 @@ pub(crate) fn js_page_start_tracing<'a>(
     let categories = args::opt_arg_string(cx, &cc, 0, "categories")?.unwrap_or_default();
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             // No `options`: it is a free-form trace-config string and the value
@@ -57,7 +57,7 @@ pub(crate) fn js_page_stop_tracing<'a>(
 ) -> Result<ZqValue<'a>, ZqError> {
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move {
         // Subscribe *before* ending the trace: `Tracing.tracingComplete` can

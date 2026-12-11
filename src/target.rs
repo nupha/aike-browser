@@ -17,7 +17,7 @@ pub(crate) fn js_browser_get_targets<'a>(
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
     let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move { client.send("Target.getTargets", None, None).await },
         None,
@@ -32,7 +32,7 @@ pub(crate) fn js_browser_list_pages<'a>(
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
     let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let v = client.send("Target.getTargets", None, None).await?;
@@ -60,7 +60,7 @@ pub(crate) fn js_browser_new_context<'a>(
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
     let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let v = client
@@ -84,7 +84,7 @@ pub(crate) fn js_browser_dispose_context<'a>(
 ) -> Result<ZqValue<'a>, ZqError> {
     let context_id = args::arg_string(cx, &cc, 0, "contextId")?;
     let client = with_browser_payload(cx, cc.this(), |p| p.client.clone())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             client

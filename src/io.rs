@@ -91,7 +91,7 @@ pub(crate) fn js_page_read_stream<'a>(
     with_page_payload(cx, cc.this(), |payload| {
         let client = payload.client.clone();
         let session_id = payload.session_id.clone();
-        cx.promise_fut::<_, String, _, _>(
+        cx.promise_with_future::<_, String, _, _>(
             ZqPromiseKeepAlive::Always,
             async move { read_io_stream(&client, &session_id, &handle).await },
             None,

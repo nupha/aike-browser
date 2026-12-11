@@ -19,7 +19,7 @@ pub(crate) fn js_page_get_computed_style<'a>(
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let node_id = dom::resolve_selector(&client, &session_id, &selector).await?;
@@ -60,7 +60,7 @@ pub(crate) fn js_page_get_matched_styles<'a>(
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let client = get_page_client(cx, cc.this())?;
     let session_id = get_page_session(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let node_id = dom::resolve_selector(&client, &session_id, &selector).await?;

@@ -55,7 +55,7 @@ pub(crate) fn js_page_query_selector<'a>(
 ) -> Result<ZqValue<'a>, ZqError> {
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move { resolve_selector(&client, &session_id, &selector).await },
         None,
@@ -71,7 +71,7 @@ pub(crate) fn js_page_query_selector_all<'a>(
 ) -> Result<ZqValue<'a>, ZqError> {
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let _ = client.send("DOM.enable", None, Some(&session_id)).await;
@@ -115,7 +115,7 @@ pub(crate) fn js_page_get_attribute<'a>(
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let name = args::arg_string(cx, &cc, 1, "name")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let node_id = resolve_selector(&client, &session_id, &selector).await?;
@@ -150,7 +150,7 @@ pub(crate) fn js_page_get_attribute<'a>(
 pub(crate) fn js_page_focus<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let node_id = resolve_selector(&client, &session_id, &selector).await?;
@@ -176,7 +176,7 @@ pub(crate) fn js_page_get_box_model<'a>(
 ) -> Result<ZqValue<'a>, ZqError> {
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let node_id = resolve_selector(&client, &session_id, &selector).await?;
@@ -202,7 +202,7 @@ pub(crate) fn js_page_remove<'a>(
 ) -> Result<ZqValue<'a>, ZqError> {
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let node_id = resolve_selector(&client, &session_id, &selector).await?;
@@ -284,7 +284,7 @@ fn quad_center(model: Option<&serde_json::Value>) -> Result<(f64, f64), String> 
 pub(crate) fn js_page_click<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqValue<'a>, ZqError> {
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let (cxp, cyp) = content_center(&client, &session_id, &selector).await?;
@@ -301,7 +301,7 @@ pub(crate) fn js_page_type<'a>(cx: ZqCtx<'a>, cc: ZqCallInfo<'a>) -> Result<ZqVa
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let text = args::arg_string(cx, &cc, 1, "text")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let node_id = resolve_selector(&client, &session_id, &selector).await?;
@@ -436,7 +436,7 @@ pub(crate) fn js_page_aria_snapshot<'a>(
     cc: ZqCallInfo<'a>,
 ) -> Result<ZqValue<'a>, ZqError> {
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let _ = client
@@ -471,7 +471,7 @@ pub(crate) fn js_page_click_backend_node<'a>(
     }
     let backend_node_id = backend_node_id as u64;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let (cxp, cyp) = backend_center(&client, &session_id, backend_node_id).await?;
@@ -497,7 +497,7 @@ pub(crate) fn js_page_type_backend_node<'a>(
     let backend_node_id = backend_node_id as u64;
     let text = args::arg_string(cx, &cc, 1, "text")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let _ = client.send("DOM.enable", None, Some(&session_id)).await;
@@ -523,7 +523,7 @@ pub(crate) fn js_page_get_node_value<'a>(
 ) -> Result<ZqValue<'a>, ZqError> {
     let selector = args::arg_string(cx, &cc, 0, "selector")?;
     let (client, session_id) = page(cx, cc.this())?;
-    cx.promise_fut::<_, String, _, _>(
+    cx.promise_with_future::<_, String, _, _>(
         ZqPromiseKeepAlive::Always,
         async move {
             let node_id = resolve_selector(&client, &session_id, &selector).await?;
