@@ -1,6 +1,6 @@
 [package]
 name = "aike_browser"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
 description = "CDP-driven Chrome automation as a zapi native extension for the aike runtime"
